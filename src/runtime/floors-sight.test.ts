@@ -11,7 +11,7 @@
 import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_CELL, createLevel, defaultSettings } from '../project/defaults';
-import { generateMap } from '../project/generator';
+import { generateMap, type GenOptions } from '../project/generator';
 import { addFloor, editFloor, setMapPlayerStart } from '../project/maps';
 import { createRoom, placeThing, placeWindow, updateCells } from '../project/ops';
 import { headlessGame } from '../project/playable/headless';
@@ -343,7 +343,7 @@ describe('FL-7: a flier sinks to get under a lower ceiling ahead (a lintel, the 
   });
 });
 
-describe('FL: generated buildings of 4 floors (FL-1)', () => {
+describe('FL: generated buildings of 4 and 5 floors (FL-1)', () => {
   /** The map with its own enemies and story taken out, and `placed` put in (speed 0, so they stay where they are put). */
   function withEnemies(level: Level, placed: readonly Placed[], start?: readonly [number, number, number]): Level {
     let l: Level = { ...level, story: emptyLevelStory(), floors: level.floors.map((f) => ({ ...f, things: f.things.filter((t) => !isEnemy(t.type)) })) };
@@ -353,12 +353,25 @@ describe('FL: generated buildings of 4 floors (FL-1)', () => {
     return start ? setMapPlayerStart(l, l.floors[start[2]].id, { x: start[0], y: start[1] }, 0) : l;
   }
 
-  for (const code of ['FLB-1', 'FLB-2', 'FLB-3', 'FLB-4'])
-    it(`${code}: through a storey's floor nothing sees or hurts the player; through its stairwells and openings sight still goes`, () => {
-      const r = generateMap({ theme: 'horror', structure: 'building', floors: 4, size: 'medium', mode: 'campaign', code, music: false });
+  const maps: Partial<GenOptions>[] = [
+    ...['FLB-1', 'FLB-2', 'FLB-3', 'FLB-4'].map((code): Partial<GenOptions> => ({
+      theme: 'horror',
+      structure: 'building',
+      floors: 4,
+      size: 'medium',
+      mode: 'campaign',
+      code,
+    })),
+    // A Single building with joined rooms and enemies on every upper floor (V1.01).
+    { structure: 'building', floors: 5, place: 'office_tower', theme: 'urban', size: 'medium', mode: 'campaign', complexity: 3, code: 'BLD-OFF-5' },
+  ];
+  for (const o of maps)
+    it(`${o.code}: through a storey's floor nothing sees or hurts the player; through its stairwells and openings sight still goes`, () => {
+      const code = o.code!;
+      const r = generateMap({ ...o, music: false });
       expect(r.ok).toBe(true);
       const level = r.level;
-      expect(level.floors.length).toBe(4);
+      expect(level.floors.length).toBe(o.floors);
       const space = buildSpace(level);
       const { width } = space;
       // Where a storey's floor lies on the ceiling below (spans that only touch at its elevation), and where an
