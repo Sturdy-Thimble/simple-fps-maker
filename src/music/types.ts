@@ -5,7 +5,31 @@
 
 export type MoodId = 'dread' | 'tense' | 'eerie' | 'sad' | 'calm' | 'heroic' | 'driving' | 'frantic' | 'mysterious' | 'triumphant';
 
-export type GenreId = 'horror' | 'industrial' | 'action' | 'military' | 'scifi' | 'retro' | 'fantasy' | 'survival' | 'menu';
+export type GenreId =
+  | 'horror'
+  | 'industrial'
+  | 'action'
+  | 'military'
+  | 'scifi'
+  | 'retro'
+  | 'fantasy'
+  | 'survival'
+  | 'menu'
+  // MX (owner, 2026-12-12: new genres, each with its own character).
+  | 'chiptune'
+  | 'sixteen-bit'
+  | 'boomer'
+  | 'synthwave'
+  | 'techno'
+  | 'trance'
+  | 'dnb'
+  | 'metal'
+  | 'thrash'
+  | 'hiphop'
+  | 'trap'
+  | 'cinematic'
+  | 'orchestral'
+  | 'ambient';
 
 export type ScaleId =
   | 'major'
@@ -63,7 +87,28 @@ export type InstrumentId =
   | 'impact'
   | 'swell'
   | 'wind'
-  | 'resonator';
+  | 'resonator'
+  // MX: new instruments (synth.ts says how each is made).
+  | 'supersaw'
+  | 'pluck-trance'
+  | 'bass-808'
+  | 'bass-reese'
+  | 'bass-acid'
+  | 'bass-tri'
+  | 'chip-pulse'
+  | 'fm-epiano'
+  | 'fm-bass'
+  | 'arp-fm'
+  | 'guitar-metal'
+  | 'orch-hit'
+  | 'horns'
+  | 'vinyl'
+  | 'kit-trap'
+  | 'kit-break'
+  | 'kit-chip'
+  | 'kit-909'
+  | 'kit-metal'
+  | 'kit-80s';
 
 /** Which adaptive layer to render. 'full' is the track as the recipe's intensity sets it. */
 export type MusicLayer = 'full' | 'base' | 'tension' | 'combat';
@@ -102,6 +147,23 @@ export interface MusicRecipe {
    * out: as before (tunes saved before it sound the same).
    */
   vary?: 1;
+  /**
+   * MX (owner, 2026-12-12): shaping the tune. Each is optional; left out, the tune is made exactly as before.
+   * BLEND: a second genre mixed into the first (its drums, bass and signature parts join the first genre's harmony and tune).
+   */
+  blend?: GenreId;
+  /** MELODY: 0 (a few plain notes, mostly steps) … 1 (busy, leaping, ornamented). */
+  melody?: number;
+  /** HARMONY: 0 (bare triads and power chords, slow changes) … 1 (sevenths, ninths, quick changes, longer progressions). */
+  harmony?: number;
+  /** RHYTHM: 0 (plain, steady beats, no fills) … 1 (busy grooves, ghost notes, fills every phrase). */
+  rhythm?: number;
+  /** SYNCOPATION: 0 (on the beat) … 1 (anticipated, off-beat notes and kicks). */
+  syncopation?: number;
+  /** SECTIONS: how many different sections the loop has, 1 (one idea) … 4 (A, B, C and D). */
+  sections?: number;
+  /** DRIVE: 0 (clean) … 1 (saturated, distorted, loud and dense). */
+  drive?: number;
 }
 
 /** A finished stereo track (or stinger). */
@@ -165,6 +227,8 @@ export interface Score {
   delay: { beats: number; feedback: number; mix: number } | null;
   /** Which layer 'full' plays: 0 base, 1 tension, 2 combat. */
   fullLevel: 0 | 1 | 2;
+  /** MX: saturation on every part and the mix, 0 … 1 (the recipe's drive). Left out: clean, as before. */
+  drive?: number;
 }
 
 export interface MusicChoice<T extends string> {

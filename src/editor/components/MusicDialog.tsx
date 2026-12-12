@@ -7,6 +7,7 @@
 import { Check, Dices, FolderPlus, LoaderCircle, Map as MapIcon, Monitor, Play, Search, Shuffle, Square } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  ALL_MUSIC_GENRES,
   MOODS,
   MUSIC_GENRES,
   MUSIC_LIBRARY,
@@ -26,6 +27,7 @@ import type { AssetMeta } from '../../project/types';
 import { matchesSearch } from '../search';
 import { store, useEditor } from '../store';
 import { Modal } from './Dialogs';
+import { OwnFileButtons, ShapeControls } from './MusicMore';
 import { Field, Segmented } from './controls';
 import { PlainSelect } from './storyControls';
 
@@ -46,7 +48,7 @@ const LAYERS: { value: MusicLayer; label: string; tip: string }[] = [
   { value: 'combat', label: 'Fight', tip: 'Everything at once, for a fight' },
 ];
 
-const genreOf = (id: GenreId) => MUSIC_GENRES.find((g) => g.id === id) ?? MUSIC_GENRES[0];
+const genreOf = (id: GenreId) => ALL_MUSIC_GENRES.find((g) => g.id === id) ?? MUSIC_GENRES[0];
 const moodOf = (id: MoodId) => MOODS.find((m) => m.id === id) ?? MOODS[0];
 
 /** A recipe as it sounds: everything but its name, in a fixed order. */
@@ -96,6 +98,20 @@ const GENRE_WORDS: Record<GenreId, string[]> = {
   fantasy: ['Keep', 'Forest', 'Tower', 'Ballad'],
   survival: ['Outpost', 'Winter', 'Camp', 'Night'],
   menu: ['Theme', 'Title', 'Menu', 'Overture'],
+  chiptune: ['Cartridge', 'Pixel', 'Bonus', 'Stage'],
+  'sixteen-bit': ['Console', 'Zone', 'Mode', 'Cart'],
+  boomer: ['Hell', 'Slaughter', 'Gibs', 'Shotgun'],
+  synthwave: ['Neon', 'Night Drive', 'Sunset', 'Grid'],
+  techno: ['Warehouse', 'Pulse', 'Strobe', 'Circuit'],
+  trance: ['Horizon', 'Euphoria', 'Skyline', 'Ascent'],
+  dnb: ['Jungle', 'Rush', 'Liquid', 'Breaks'],
+  metal: ['Anvil', 'Steel', 'Gallows', 'Crusher'],
+  thrash: ['Blitz', 'Mosh', 'Razor', 'Overkill'],
+  hiphop: ['Block', 'Corner', 'Beat', 'Rooftop'],
+  trap: ['Trap', 'Smoke', 'Drip', 'Avenue'],
+  cinematic: ['Trailer', 'Siege', 'Finale', 'Reckoning'],
+  orchestral: ['Symphony', 'Suite', 'Prelude', 'Concerto'],
+  ambient: ['Drift', 'Haze', 'Tide', 'Horizon'],
 };
 
 function autoName(mood: MoodId, genre: GenreId, seed: number): string {
@@ -206,6 +222,7 @@ function NowPlaying({
   layer,
   onListen,
   onChange,
+  own,
 }: {
   label: string;
   icon: ReactNode;
@@ -215,10 +232,14 @@ function NowPlaying({
   testId: string;
   onListen: (a: AssetMeta & { recipe: MusicRecipe }) => void;
   onChange: (a: AssetMeta & { recipe: MusicRecipe }) => void;
+  /** MX: buttons for a file of your own (the map's strip). */
+  own?: ReactNode;
 }) {
   const playing = useEditor((s) => !!asset && s.previewing === listenKey(asset.id, layer));
+  const playingFile = useEditor((s) => !!asset && s.previewing === asset.id);
   return (
-    <div className="music-now-item" data-testid={testId}>
+    // (MX: with buttons for a file of your own, they go on a line of their own when the strip is narrow, never squeezing the name.)
+    <div className="music-now-item" data-testid={testId} style={own ? { flexWrap: 'wrap', rowGap: 2 } : undefined}>
       <span className="music-now-icon">{icon}</span>
       <span className="music-now-label">{label}</span>
       {!id ? (
@@ -246,10 +267,23 @@ function NowPlaying({
               </button>
             </>
           ) : (
-            <span className="music-now-none">(a sound file)</span>
+            <>
+              <span className="music-now-none">(a sound file)</span>
+              {/* MX: a sound file can be heard here too. */}
+              <button
+                className={`icon-btn${playingFile ? ' on' : ''}`}
+                aria-label={playingFile ? 'Stop' : 'Listen'}
+                data-tip={playingFile ? 'Stop' : 'Listen'}
+                data-testid={`${testId}-listen-file`}
+                onClick={() => store.previewSound(asset.id)}
+              >
+                {playingFile ? <Square size={13} /> : <Play size={14} />}
+              </button>
+            </>
           )}
         </>
       )}
+      {own}
     </div>
   );
 }
@@ -367,11 +401,15 @@ export function MusicDialog() {
     rememberPrint(got.print);
     like.current = null;
     setMaker((m) => ({ ...m, seed: got.seed, extra: { ...withoutStyle(m.extra), vary: 1 }, name: m.typed ? m.name : autoName(m.mood, m.genre, got.seed) }));
-    setNote(`A new tune: sections ${got.print.form.split('').join('-')}, chords ${[...new Set(got.print.chords)].slice(0, 4).join(' ')}. Press Listen to hear it.`);
+    setNote(
+      `A new tune: sections ${got.print.form.split('').join('-')}, chords ${[...new Set(got.print.chords)].slice(0, 4).join(' ')}. Press Listen to hear it.`,
+    );
   };
   const change = (patch: Partial<Pick<Maker, 'mood' | 'genre'>>) =>
     setMaker((m) => {
       const next = { ...m, ...patch, extra: withoutStyle(m.extra) };
+      // (MX: a style cannot be blended with itself.)
+      if (next.extra.blend === next.genre) delete next.extra.blend;
       return m.typed ? next : { ...next, name: autoName(next.mood, next.genre, next.seed) };
     });
   const setExtra = (patch: Partial<MusicRecipe>) =>
@@ -421,6 +459,7 @@ export function MusicDialog() {
           layer={layer}
           onListen={(a) => listen(a.id, a.recipe)}
           onChange={editCurrent}
+          own={<OwnFileButtons soundId={mapAsset && !isMadeMusic(mapAsset) && mapAsset.kind === 'sound' ? mapAsset.id : null} onNote={setNote} />}
         />
         <NowPlaying
           label="Title screen"
@@ -532,7 +571,7 @@ export function MusicDialog() {
             <PlainSelect value={maker.mood} options={MOODS} onChange={(mood) => change({ mood })} testId="music-mood" />
           </Field>
           <Field label="Style">
-            <PlainSelect value={maker.genre} options={MUSIC_GENRES} onChange={(g) => change({ genre: g })} testId="music-genre" />
+            <PlainSelect value={maker.genre} options={ALL_MUSIC_GENRES} onChange={(g) => change({ genre: g })} testId="music-genre" />
           </Field>
           <p className="music-style-note" data-testid="music-genre-note">
             {genre.description}
@@ -638,6 +677,7 @@ export function MusicDialog() {
               <Segmented value={echo} testId="music-echo" options={ECHO} onChange={(v) => setExtra({ reverb: ECHO.find((e) => e.value === v)?.reverb })} />
             </Field>
           </details>
+          <ShapeControls extra={maker.extra} genre={maker.genre} onChange={setExtra} />
         </div>
       )}
     </Modal>

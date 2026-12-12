@@ -40,12 +40,45 @@ export function makeForm(rng: Rng, phrases: number): string {
 }
 
 /**
+ * MX: a form with a set number of sections (1 to 4, no more than there are phrases): one letter per 4-bar phrase,
+ * every section heard, each new one in order, some repeated.
+ */
+export function makeSectionForm(
+  rng: Rng,
+  phrases: number,
+  sections: number,
+): string {
+  const n = Math.max(1, Math.min(4, Math.round(sections), phrases));
+  if (phrases <= 1) return "A";
+  if (n === 1) return "A".repeat(phrases);
+  const letters = "ABCD".slice(0, n);
+  for (let tries = 0; tries < 24; tries++) {
+    // Each section starts once, in order; the phrases left repeat the one before or come back to an earlier one.
+    const starts = new Set<number>([0]);
+    while (starts.size < n) starts.add(rng.int(1, phrases - 1));
+    let f = "";
+    let used = 0;
+    for (let i = 0; i < phrases; i++) {
+      if (starts.has(i)) f += letters[used++];
+      else f += rng.chance(0.7) ? f[i - 1] : letters[rng.int(0, used - 1)];
+    }
+    if (new Set(f).size === n) return f;
+  }
+  return Array.from(
+    { length: phrases },
+    (_, i) => letters[Math.floor((i * n) / phrases)],
+  ).join("");
+}
+
+/**
  * A new progression in a mood's own harmony: a walk along the moves its progressions make (which chord follows which,
  * the loop's return included), from one of their first chords. 2 to 8 chords.
  */
 export function walkProgression(
   pool: readonly (readonly string[])[],
   rng: Rng,
+  /** MX: a set length (richer harmony); left out, a weighted 2 to 8 as before. */
+  length?: number,
 ): string[] {
   const next = new Map<string, string[]>();
   for (const p of pool)
@@ -55,7 +88,7 @@ export function walkProgression(
       next.set(p[i], list);
     }
   const starts = pool.map((p) => p[0]);
-  const len = rng.weighted([2, 3, 4, 6, 8], [1, 1, 5, 1.5, 1.5]);
+  const len = length ?? rng.weighted([2, 3, 4, 6, 8], [1, 1, 5, 1.5, 1.5]);
   for (let tries = 0; tries < 8; tries++) {
     const out = [rng.pick(starts)];
     while (out.length < len)
@@ -100,6 +133,23 @@ export function mutateGroove(g: Groove, rng: Rng, intensity: number): Groove {
 
 /** A guitar riff of 16 steps in the composer's notation: x a palm-muted chug, O a ringing power chord, . a rest. */
 export function makeRiff(rng: Rng, mode: string): string {
+  // MX: metal gallops (an eighth and two sixteenths) and thrash tremolo picking, with ringing chords on some beats.
+  if (mode === "gallop" || mode === "tremolo") {
+    const s: string[] = [];
+    for (let beat = 0; beat < 4; beat++) {
+      const ring = beat === 0 ? rng.chance(0.45) : rng.chance(0.2);
+      if (mode === "gallop")
+        s.push(
+          ...(ring
+            ? ["O", ".", ".", "."]
+            : rng.chance(0.8)
+              ? ["x", ".", "x", "x"]
+              : ["x", "x", ".", "x"]),
+        );
+      else s.push(...(ring ? ["O", "x", "x", "x"] : ["x", "x", "x", "x"]));
+    }
+    return s.join("");
+  }
   for (let tries = 0; tries < 12; tries++) {
     const s: string[] = [];
     for (let k = 0; k < 16; k++) {
@@ -144,6 +194,19 @@ const FAMILY: Partial<Record<InstrumentId, InstrumentId[]>> = {
   "bass-pluck": ["bass-synth", "bass-sub"],
   "arp-pluck": ["arp-square", "bell", "keys"],
   "arp-square": ["arp-pluck", "lead-square"],
+  // MX: the new instruments, each among its own kind (old instruments' lists above are unchanged, so old tunes are too).
+  supersaw: ["pad-warm", "lead-saw", "strings"],
+  "pluck-trance": ["arp-pluck", "arp-fm", "bell"],
+  "bass-808": ["bass-sub"],
+  "bass-reese": ["bass-dist", "bass-synth"],
+  "bass-acid": ["bass-synth", "bass-pulse"],
+  "bass-tri": ["bass-pulse", "bass-sub"],
+  "chip-pulse": ["lead-square", "arp-square"],
+  "fm-epiano": ["keys", "bell", "arp-fm"],
+  "fm-bass": ["bass-pluck", "bass-synth"],
+  "arp-fm": ["arp-pluck", "pluck-trance", "fm-epiano"],
+  "guitar-metal": ["guitar"],
+  horns: ["brass", "strings"],
 };
 
 /** The instrument a part plays: its own, or about half the time another of its family. Drums and effects keep theirs. */

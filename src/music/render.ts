@@ -111,6 +111,8 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
       mixNote(voice, inst.stereo, step, len, start, n, o.loop, pL, pR, gL, gR);
       yield;
     }
+    // MX drive: the part pushed into saturation (more for the rhythm section and leads), before it is set to its level.
+    if (score.drive !== undefined && score.drive > 0) saturate(pL, pR, n, 1 + score.drive * (HARD_ROLES.has(part.role) ? 2.5 : 1));
     // Set the part to its level: `gain` is how loud it should be while it plays,
     // relative to the other parts, whatever instrument it uses.
     const loud = activeLoudness(pL, pR, n, sr);
@@ -132,6 +134,8 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
     rv.process(rev, L, R, i, i + CHUNK);
     yield;
   }
+  // MX drive: the whole mix glued by a gentler saturation too (a louder, denser sound at the same level).
+  if (score.drive !== undefined && score.drive > 0) saturate(L, R, n, 1 + 0.6 * score.drive);
   master(L, R, n, sr, o.targetDb, 0.93, o.loop, rev, dly);
   if (!o.loop) {
     // A one-shot: fade in over 2 ms and out at the end.
@@ -152,6 +156,30 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
 
 /** A part's loudness (RMS) when 0 … 1 says how loud it should be relative to the others. */
 const PART_REF = 0.1;
+
+/** MX drive: parts pushed hardest. */
+const HARD_ROLES = new Set<string>(['drums', 'perc', 'bass', 'pulse', 'lead']);
+
+/**
+ * MX drive: soft saturation (tanh) of a bus, `k` times into the curve at its peak, kept at the same peak. Loud
+ * moments are squashed and quiet ones lifted (a lower crest factor) and the waveform gains harmonics (brighter).
+ */
+function saturate(L: Float32Array, R: Float32Array, n: number, k: number): void {
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    const a = Math.abs(L[i]);
+    const b = Math.abs(R[i]);
+    if (a > peak) peak = a;
+    if (b > peak) peak = b;
+  }
+  if (peak < 1e-9 || k <= 1) return;
+  const pre = k / peak;
+  const post = peak / Math.tanh(k);
+  for (let i = 0; i < n; i++) {
+    L[i] = Math.tanh(L[i] * pre) * post;
+    R[i] = Math.tanh(R[i] * pre) * post;
+  }
+}
 
 /**
  * Mix one rendered note into a part's bus, wrapping round the loop when needed.

@@ -29,8 +29,16 @@ export { compose };
 /** The moods a recipe can have. */
 export const MOODS: readonly MusicChoice<MoodId>[] = Object.values(MOOD_DEFS).map((m) => ({ id: m.id, name: m.name, description: m.description }));
 
-/** The genres a recipe can have, with honest notes on how each sounds. */
-export const MUSIC_GENRES: readonly MusicChoice<GenreId>[] = Object.values(GENRE_DEFS).map((g) => ({ id: g.id, name: g.name, description: g.description }));
+/**
+ * The first nine genres (the built-in tunes are grouped by them, and scripts list them), with honest notes on how each
+ * sounds. MX: the styles added later are in ALL_MUSIC_GENRES; a recipe may use any of them.
+ */
+export const MUSIC_GENRES: readonly MusicChoice<GenreId>[] = Object.values(GENRE_DEFS)
+  .filter((g) => !g.added)
+  .map((g) => ({ id: g.id, name: g.name, description: g.description }));
+
+/** MX (owner, 2026-12-12): every genre a recipe can have, the first nine and the styles added since (the music maker's list). */
+export const ALL_MUSIC_GENRES: readonly MusicChoice<GenreId>[] = Object.values(GENRE_DEFS).map((g) => ({ id: g.id, name: g.name, description: g.description }));
 
 /** Render a recipe to a looping stereo track. Same recipe and options → the same samples. */
 export function renderTrack(recipe: MusicRecipe, opts: RenderOptions = {}): MusicTrack {

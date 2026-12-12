@@ -977,6 +977,309 @@ const timpani: Instrument = {
 };
 
 // ---------------------------------------------------------------------------
+// MX (owner, 2026-12-12): new instruments for the new genres
+
+/** Supersaw (trance, synthwave): six detuned saws a side, spread wide, through a soft low-pass. a = 1: a short stab. */
+const SUPER_DETUNE = [-1, -0.62, -0.28, 0.12, 0.47, 0.85];
+const supersaw: Instrument = {
+  stereo: true,
+  lowRate: true,
+  length: (ev, gate, sr) => gate + sec(ev.a === 1 ? 0.12 : 0.4, sr),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    const stab = ev.a === 1;
+    if (stab) adsr(v.env, n, gate, sr, 0.003, 0.16, 0.25, 0.12);
+    else adsr(v.env, n, gate, sr, 0.012, 0.6, 0.85, 0.4);
+    const amp = 0.3 * (0.35 + 0.65 * ev.v);
+    for (let c = 0; c < 2; c++) {
+      const out = c === 0 ? v.L : v.R;
+      zero(v.a, n);
+      const side = c === 0 ? -1 : 1;
+      for (let k = 0; k < SUPER_DETUNE.length; k++) {
+        const det = SUPER_DETUNE[k] * 24 * (k % 2 ? side : -side);
+        addOsc(v.a, n, sr, SAW, f * cents(det), k === 3 ? 0.34 : 0.22, rand(seed, k + c * 7));
+      }
+      svf(v.a, out, n, sr, LP, 0.8, { f: Math.min(9000, 2200 + f * 4) * (0.6 + 0.5 * ev.v), env: stab ? 1.2 : 0.4, envT: 0.12 });
+      onePoleHp(out, n, sr, 120);
+      applyEnv(out, v.env, n, amp);
+    }
+  },
+};
+
+/** Trance pluck: detuned saws through a resonant low-pass that snaps shut. */
+const pluckTrance: Instrument = {
+  stereo: true,
+  length: ringing(1, 0.08),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    adsr(v.env, n, gate, sr, 0.001, 0.22, 0, 0.08);
+    for (let c = 0; c < 2; c++) {
+      const out = c === 0 ? v.L : v.R;
+      zero(v.a, n);
+      addOsc(v.a, n, sr, SAW, f * cents(c ? 11 : -11), 0.4, rand(seed, c));
+      addOsc(v.a, n, sr, SAW, f * cents(c ? -4 : 4), 0.3, rand(seed, c + 2));
+      svf(v.a, out, n, sr, LP, 3, { f: 300 + f * 0.6, env: 4 * (0.5 + 0.5 * ev.v), envT: 0.07 });
+      applyEnv(out, v.env, n, 0.6 * (0.4 + 0.6 * ev.v));
+    }
+  },
+};
+
+/** 808 bass: a sine that drops into its note from above, driven for grit; a = 2 slides up from below (a glide). */
+const bass808: Instrument = {
+  stereo: false,
+  lowRate: true,
+  length: held(0.25),
+  render(v, ev, gate, n, sr) {
+    const f = midiToFreq(ev.p);
+    zero(v.L, n);
+    const pm = ev.a === 2 ? { bend: -5, bendTime: 0.07 } : { bend: 12, bendTime: 0.028 };
+    addOsc(v.L, n, sr, SINE, f, 0.8, 0.25, pm);
+    drive(v.L, n, 2.6, 0.9);
+    onePole(v.L, n, sr, 2400);
+    adsr(v.env, n, gate, sr, 0.002, 0.9, 0.55, 0.25);
+    applyEnv(v.L, v.env, n, 0.85 * (0.4 + 0.6 * ev.v));
+  },
+};
+
+/** Reese bass (drum and bass): two saws a little out of tune, beating, through a slowly moving low-pass, over a sine sub. */
+const bassReese: Instrument = {
+  stereo: false,
+  lowRate: true,
+  length: held(0.12),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    zero(v.a, n);
+    addOsc(v.a, n, sr, SAW, f * cents(-17), 0.4, rand(seed, 1));
+    addOsc(v.a, n, sr, SAW, f * cents(19), 0.4, rand(seed, 2));
+    addOsc(v.a, n, sr, SAW, f * 2 * cents(5), 0.12, rand(seed, 3));
+    svf(v.a, v.L, n, sr, LP, 1.4, { f: 420 + f * 3, lfo: 0.7, lfoRate: 0.35, lfoPhase: rand(seed, 4) });
+    drive(v.L, n, 2.2, 0.8);
+    addOsc(v.L, n, sr, SINE, f, 0.45, 0);
+    adsr(v.env, n, gate, sr, 0.008, 1, 0.9, 0.12);
+    applyEnv(v.L, v.env, n, 0.6 * (0.4 + 0.6 * ev.v));
+  },
+};
+
+/** Acid bass: a saw through a resonant low-pass with a snappy envelope, a little distorted; a = 2 is an accent (brighter, louder). */
+const bassAcid: Instrument = {
+  stereo: false,
+  length: held(0.04),
+  render(v, ev, gate, n, sr) {
+    const f = midiToFreq(ev.p);
+    const accent = ev.a === 2;
+    zero(v.a, n);
+    addOsc(v.a, n, sr, SAW, f, 0.5, 0);
+    svf(v.a, v.L, n, sr, LP, accent ? 7 : 5, { f: 180 + f * 0.8, env: accent ? 4.6 : 3.2, envT: accent ? 0.12 : 0.08 });
+    drive(v.L, n, 1.8, 0.85);
+    adsr(v.env, n, gate, sr, 0.002, 0.3, 0.65, 0.04);
+    applyEnv(v.L, v.env, n, (accent ? 0.75 : 0.55) * (0.4 + 0.6 * ev.v));
+  },
+};
+
+/** 8-bit triangle bass: a triangle stepped to 16 levels like the chip's 4-bit DAC, on or off, no filter. */
+const bassTri: Instrument = {
+  stereo: false,
+  length: held(0.01),
+  render(v, ev, gate, n, sr) {
+    const f = midiToFreq(ev.p);
+    zero(v.L, n);
+    addOsc(v.L, n, sr, TRI, f, 1, 0);
+    for (let i = 0; i < n; i++) v.L[i] = Math.round(v.L[i] * 7.5) / 7.5;
+    adsr(v.env, n, gate, sr, 0.001, 100, 1, 0.01);
+    applyEnv(v.L, v.env, n, 0.6 * (0.5 + 0.5 * ev.v));
+  },
+};
+
+/**
+ * 8-bit pulse lead: a raw pulse whose duty cycle (12.5 %, 25 %, 50 %) changes a moment into the note, like a chip
+ * tracker's instrument, with delayed vibrato and a volume that falls in 16 steps. a = 2: a square (50 %).
+ */
+const DUTIES = [0.125, 0.25, 0.5];
+const chipPulse: Instrument = {
+  stereo: false,
+  length: held(0.03),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    zero(v.L, n);
+    const d1 = ev.a === 2 ? 0.5 : DUTIES[Math.floor(rand(seed, 1) * 2)];
+    const d2 = ev.a === 2 ? 0.5 : d1 === 0.125 ? 0.25 : 0.125;
+    const m = Math.min(n, sec(0.045, sr));
+    const pm = { vib: 0.25, vibRate: 6, vibDelay: 0.25 };
+    addOsc(v.L, m, sr, PULSE, f, 0.4, 0, pm, d1);
+    if (n > m) addOsc(v.L.subarray(m), n - m, sr, PULSE, f, 0.4, (f * m) / sr, pm, d2);
+    adsr(v.env, n, gate, sr, 0.001, 0.4, 0.6, 0.03);
+    for (let i = 0; i < n; i++) v.env[i] = Math.ceil(v.env[i] * 15) / 15;
+    // A last 4 ms fade so the step down to silence does not click.
+    const k = Math.min(n, sec(0.004, sr));
+    for (let j = 0; j < k; j++) v.env[n - 1 - j] *= j / k;
+    applyEnv(v.L, v.env, n, 0.55 * (0.4 + 0.6 * ev.v));
+  },
+};
+
+/** 16-bit FM electric piano: two operators with a bright tine, through the console's low-pass and 9-bit output. */
+const fmEpiano: Instrument = {
+  stereo: false,
+  length: ringing(3, 0.25),
+  render(v, ev, gate, n, sr) {
+    const f = midiToFreq(ev.p);
+    zero(v.L, n);
+    addFm(v.L, n, sr, f, 1, 0.5, 1 + 2.2 * ev.v, 0.25, 0.4);
+    if (f * 7 < sr * 0.45) addFm(v.L, n, sr, f * 7, 1, 0.07 * ev.v, 1.2, 0, 0.03);
+    onePole(v.L, n, sr, 7000);
+    adsr(v.env, n, gate, sr, 0.002, 1.1 * Math.pow(261.6 / f, 0.3), 0.05, 0.25);
+    applyEnv(v.L, v.env, n, 0.8 * (0.35 + 0.65 * ev.v));
+    crush(v.L, n, 9);
+  },
+};
+
+/** 16-bit FM bass: a slap at the start (the modulation index falls fast), then a round tone. */
+const fmBass: Instrument = {
+  stereo: false,
+  lowRate: true,
+  length: held(0.06),
+  render(v, ev, gate, n, sr) {
+    const f = midiToFreq(ev.p);
+    zero(v.L, n);
+    addFm(v.L, n, sr, f, 1, 0.55, 4 + 2 * ev.v, 0.7, 0.07);
+    addOsc(v.L, n, sr, SINE, f, 0.3, 0);
+    drive(v.L, n, 1.5);
+    adsr(v.env, n, gate, sr, 0.002, 0.35, 0.55, 0.06);
+    applyEnv(v.L, v.env, n, 0.8 * (0.4 + 0.6 * ev.v));
+    crush(v.L, n, 9);
+  },
+};
+
+/** FM pluck (arpeggios): a short metallic two-operator blip. */
+const arpFm: Instrument = {
+  stereo: false,
+  length: ringing(0.9, 0.05),
+  render(v, ev, gate, n, sr) {
+    const f = midiToFreq(ev.p);
+    zero(v.L, n);
+    addFm(v.L, n, sr, f, 2, 0.5, 3 * (0.5 + 0.5 * ev.v), 0, 0.07);
+    adsr(v.env, n, gate, sr, 0.001, 0.2, 0, 0.05);
+    applyEnv(v.L, v.env, n, 0.6 * (0.4 + 0.6 * ev.v));
+  },
+};
+
+/**
+ * Metal guitar: a power chord of saws, tightened (low end cut) before two stages of heavy drive, then a 4x12-like
+ * cabinet (mids scooped, a presence peak). a = 1 is palm-muted.
+ */
+const guitarMetal: Instrument = {
+  stereo: false,
+  length: (ev, gate, sr) => gate + sec(ev.a === 1 ? 0.04 : 0.18, sr),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    const muted = ev.a === 1;
+    zero(v.a, n);
+    const ivs = [0, ...(ev.x ?? [7, 12])];
+    for (let k = 0; k < ivs.length; k++) {
+      const fk = f * Math.pow(2, ivs[k] / 12);
+      addOsc(v.a, n, sr, SAW, fk * cents(-7), 0.28, rand(seed, k));
+      addOsc(v.a, n, sr, SAW, fk * cents(6), 0.28, rand(seed, k + 5));
+      addOsc(v.a, n, sr, PULSE, fk * cents(1), 0.18, rand(seed, k + 9), undefined, 0.3);
+    }
+    svf(v.a, v.L, n, sr, LP, 0.9, muted ? { f: 330, env: 2.2, envT: 0.035 } : { f: 3200, env: 0.5, envT: 0.2 });
+    onePoleHp(v.L, n, sr, 170);
+    drive(v.L, n, muted ? 11 : 14);
+    onePole(v.L, n, sr, 6500);
+    drive(v.L, n, 2.2);
+    v.a.set(v.L.subarray(0, n));
+    svf(v.a, v.L, n, sr, LP, 1, { f: 4300 });
+    svf(v.a, v.L, n, sr, BP, 1.2, { f: 650 }, true, -0.35);
+    svf(v.a, v.L, n, sr, BP, 2, { f: 2400 }, true, 0.3);
+    if (muted) adsr(v.env, n, gate, sr, 0.0015, 0.08, 0.12, 0.04);
+    else adsr(v.env, n, gate, sr, 0.003, 1.1, 0.8, 0.18);
+    applyEnv(v.L, v.env, n, 0.3 * (0.5 + 0.5 * ev.v));
+  },
+};
+
+/** Orchestral hit: brass and strings across three octaves, struck together with a noise burst and a low boom, gone fast. */
+const orchHit: Instrument = {
+  stereo: true,
+  lowRate: true,
+  length: (_ev, gate, sr) => Math.min(gate + sec(0.5, sr), sec(1.4, sr)),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    const ivs = ev.x ?? [7, 12, -12];
+    adsr(v.env, n, gate, sr, 0.003, 0.28, 0.12, 0.35);
+    for (let c = 0; c < 2; c++) {
+      const out = c === 0 ? v.L : v.R;
+      zero(v.a, n);
+      const side = c === 0 ? -1 : 1;
+      for (const iv of [0, ...ivs]) {
+        const fk = f * Math.pow(2, iv / 12);
+        if (fk > sr * 0.4) continue;
+        addOsc(v.a, n, sr, SAW, fk * cents(side * 6), 0.25, rand(seed, iv + 20 + c));
+        addOsc(v.a, n, sr, PULSE, fk * cents(-side * 4), 0.15, rand(seed, iv + 40 + c), undefined, 0.4);
+      }
+      const m = Math.min(n, sec(0.08, sr));
+      addNoise(v.a, m, 0.6, seed + c * 7);
+      zero(out, n);
+      svf(v.a, out, n, sr, LP, 0.9, { f: 1300, env: 2.3, envT: 0.07 });
+      addOsc(out, n, sr, SINE, f / 2, 0.5, 0, { bend: 7, bendTime: 0.04 });
+      applyEnv(out, v.env, n, 0.55 * (0.35 + 0.65 * ev.v));
+    }
+  },
+};
+
+/** French horns: soft FM brass, darker and rounder than the synth brass, two players. */
+const horns: Instrument = {
+  stereo: true,
+  lowRate: true,
+  length: (ev, gate, sr) => gate + sec(ev.a === 1 ? 0.12 : 0.3, sr),
+  render(v, ev, gate, n, sr, seed) {
+    const f = midiToFreq(ev.p);
+    if (ev.a === 1) adsr(v.env, n, gate, sr, 0.03, 0.2, 0.45, 0.12);
+    else adsr(v.env, n, gate, sr, 0.09, 0.5, 0.85, 0.3);
+    const amp = 0.55 * (0.3 + 0.7 * ev.v);
+    for (let c = 0; c < 2; c++) {
+      const out = c === 0 ? v.L : v.R;
+      zero(out, n);
+      addFmRise(out, n, sr, f * cents((c ? 1 : -1) * 4), 0.5, 0.2, 0.8 + 1.4 * ev.v, 0.08 + rand(seed, c) * 0.02, gate, {
+        vib: 0.06,
+        vibRate: 4.8 + c * 0.3,
+        vibDelay: 0.4,
+      });
+      onePole(out, n, sr, 1700);
+      applyEnv(out, v.env, n, amp);
+    }
+  },
+};
+
+/** Vinyl: soft hiss and random crackles (a record playing), for hip-hop. */
+const vinyl: Instrument = {
+  stereo: true,
+  lowRate: true,
+  length: held(0.5),
+  render(v, ev, gate, n, sr, seed) {
+    adsr(v.env, n, gate, sr, Math.min(0.5, gate / sr / 2), 1, 1, 0.5);
+    for (let c = 0; c < 2; c++) {
+      const out = c === 0 ? v.L : v.R;
+      zero(v.a, n);
+      addNoise(v.a, n, 0.12, seed + c * 17);
+      zero(out, n);
+      svf(v.a, out, n, sr, BP, 0.8, { f: 3500 });
+      // Crackles: short clicks at random moments, about 9 a second.
+      let s = (seed + c * 911) | 1;
+      for (let i = 0; i < n; i++) {
+        s ^= s << 13;
+        s ^= s >>> 17;
+        s ^= s << 5;
+        if ((s >>> 0) / 4294967296 < 9 / sr) {
+          const amp = (0.3 + 0.7 * rand(seed, i)) * (rand(seed, i + 1) < 0.5 ? -1 : 1);
+          const len = Math.min(n - i, sec(0.0015, sr));
+          for (let j = 0; j < len; j++) out[i + j] += amp * (1 - j / len) * (j % 2 ? -0.6 : 1);
+        }
+      }
+      onePoleHp(out, n, sr, 300);
+      applyEnv(out, v.env, n, 0.7 * ev.v);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Drums
 
 /** Drum numbers (GM-style), used as the note pitch in drum parts. */
@@ -1238,7 +1541,7 @@ function heartbeat(v: Voice, n: number, sr: number, vel: number, seed: number): 
   applyEnv(v.L, v.env, n, 1.6);
 }
 
-type KitName = 'rock' | 'electro' | 'tracker' | 'industrial' | 'orchestral' | 'horror' | 'folk';
+type KitName = 'rock' | 'electro' | 'tracker' | 'industrial' | 'orchestral' | 'horror' | 'folk' | 'trap' | 'break' | 'chip' | '909' | 'metal' | '80s';
 
 interface KitDef {
   kick: KickP;
@@ -1249,6 +1552,8 @@ interface KitDef {
   tom: number;
   crashT: number;
   crush?: number;
+  /** MX: drums this kit makes its own way: 8-bit noise drums, an 80s gated snare and toms, a trap clap-snare. */
+  special?: 'chip' | 'gated' | '808';
 }
 
 const KITS: Record<KitName, KitDef> = {
@@ -1317,7 +1622,169 @@ const KITS: Record<KitName, KitDef> = {
     tom: 1,
     crashT: 1.2,
   },
+  // MX kits. Trap: an 808 kick (a long sine that drops in pitch, driven), a clap-snare, tight bright hats for rolls.
+  trap: {
+    kick: { f0: 150, f1: 47, pT: 0.04, aT: 0.62, click: 0.25, drive: 2.6, len: 1.5 },
+    snare: { tone: 200, toneAmt: 0.35, toneT: 0.05, noiseAmt: 0.75, noiseT: 0.12, hp: 1400, lp: 10000, len: 0.4 },
+    hatT: 0.022,
+    hatHp: 9000,
+    hatMetal: 0.8,
+    tom: 0.9,
+    crashT: 1.4,
+    special: '808',
+  },
+  // Breakbeat: a punchy, sampled-sounding acoustic kit (a little bit-reduced, like an old sampler).
+  break: {
+    kick: { f0: 145, f1: 56, pT: 0.026, aT: 0.2, click: 0.65, drive: 1.9, len: 0.45 },
+    snare: { tone: 215, toneAmt: 0.55, toneT: 0.06, noiseAmt: 0.85, noiseT: 0.14, hp: 850, lp: 8500, len: 0.4 },
+    hatT: 0.035,
+    hatHp: 7500,
+    hatMetal: 0.5,
+    tom: 1.05,
+    crashT: 1.2,
+    crush: 10,
+  },
+  // 8-bit: triangle kick, noise-channel snare and hats (a 15-bit shift register), stepped 16-level volume.
+  chip: {
+    kick: { f0: 220, f1: 50, pT: 0.03, aT: 0.12, click: 0, drive: 1, len: 0.25 },
+    snare: { tone: 180, toneAmt: 0.4, toneT: 0.04, noiseAmt: 0.8, noiseT: 0.1, hp: 500, lp: 12000, len: 0.25 },
+    hatT: 0.03,
+    hatHp: 6000,
+    hatMetal: 0,
+    tom: 1.2,
+    crashT: 0.6,
+    special: 'chip',
+  },
+  // Techno and trance: a hard, clicky 909-style kick, a bright snare, crisp hats and a long open hat.
+  '909': {
+    kick: { f0: 235, f1: 48, pT: 0.024, aT: 0.36, click: 0.75, drive: 2.1, len: 0.6 },
+    snare: { tone: 185, toneAmt: 0.4, toneT: 0.05, noiseAmt: 0.85, noiseT: 0.15, hp: 1300, lp: 11000, len: 0.4 },
+    hatT: 0.03,
+    hatHp: 8500,
+    hatMetal: 1,
+    tom: 1.1,
+    crashT: 1.3,
+  },
+  // Metal: a short, very clicky kick so double-kick runs stay clear, a cracking snare.
+  metal: {
+    kick: { f0: 190, f1: 60, pT: 0.016, aT: 0.13, click: 1, drive: 2.3, len: 0.32 },
+    snare: { tone: 205, toneAmt: 0.5, toneT: 0.06, noiseAmt: 0.9, noiseT: 0.15, hp: 1300, lp: 10000, len: 0.42 },
+    hatT: 0.04,
+    hatHp: 7000,
+    hatMetal: 0.7,
+    tom: 0.95,
+    crashT: 1.5,
+  },
+  // 80s: electronic kick, a big gated-reverb snare, pitch-diving synth toms.
+  '80s': {
+    kick: { f0: 140, f1: 48, pT: 0.05, aT: 0.38, click: 0.3, drive: 1.4, len: 0.7 },
+    snare: { tone: 200, toneAmt: 0.45, toneT: 0.06, noiseAmt: 0.8, noiseT: 0.12, hp: 900, lp: 9000, len: 0.45 },
+    hatT: 0.035,
+    hatHp: 8000,
+    hatMetal: 0.7,
+    tom: 1,
+    crashT: 1.4,
+    special: 'gated',
+  },
 };
+
+/** The 8-bit noise channel: a 15-bit shift register clocked at `rate` Hz, held between clocks (short mode: metallic). */
+function lfsrNoise(buf: Float32Array, n: number, sr: number, rate: number, short: boolean, amp: number, seed: number): void {
+  let reg = (seed & 0x7fff) | 1;
+  const step = Math.min(1, rate / sr);
+  let acc = 0;
+  let out = reg & 1 ? amp : -amp;
+  for (let i = 0; i < n; i++) {
+    acc += step;
+    while (acc >= 1) {
+      acc -= 1;
+      const bit = (reg ^ (reg >> (short ? 6 : 1))) & 1;
+      reg = (reg >> 1) | (bit << 14);
+      out = reg & 1 ? amp : -amp;
+    }
+    buf[i] += out;
+  }
+}
+
+/** An 8-bit chip's volume: 16 steps, decaying from `vel` with time constant `t`. */
+function steppedDecay(buf: Float32Array, n: number, sr: number, t: number, vel: number): void {
+  const k = Math.exp(-1 / (t * sr));
+  let e = 1;
+  for (let i = 0; i < n; i++) {
+    buf[i] *= (Math.ceil(e * 15) / 15) * vel;
+    e *= k;
+  }
+}
+
+/** Drums a kit makes its own way (MX). True when it made the drum. */
+function specialDrum(kit: KitDef, v: Voice, code: number, n: number, sr: number, vel: number, seed: number): boolean {
+  if (kit.special === 'chip') {
+    const out = v.L;
+    zero(out, n);
+    if (code === DRUM.kick || code === DRUM.boom) {
+      // A triangle wave diving in pitch, stepped like a 4-bit DAC.
+      let ph = 0;
+      const kp = Math.exp(-1 / (0.03 * sr));
+      let pe = 1;
+      for (let i = 0; i < n; i++) {
+        ph += (50 + 170 * pe) / sr;
+        if (ph >= 1) ph -= 1;
+        out[i] = Math.round((ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph) * 7.5) / 7.5;
+        pe *= kp;
+      }
+      steppedDecay(out, n, sr, 0.09, vel);
+    } else if (code === DRUM.snare || code === DRUM.clap || code === DRUM.rim) {
+      lfsrNoise(out, n, sr, 11000, false, 0.8, seed);
+      steppedDecay(out, n, sr, code === DRUM.rim ? 0.02 : 0.07, vel);
+    } else if (code === DRUM.hat || code === DRUM.pedalHat || code === DRUM.openHat || code === DRUM.shaker || code === DRUM.tambourine) {
+      lfsrNoise(out, n, sr, 22000, true, 0.6, seed);
+      steppedDecay(out, n, sr, code === DRUM.openHat ? 0.11 : 0.022, vel * 0.8);
+    } else if (code === DRUM.crash || code === DRUM.ride) {
+      lfsrNoise(out, n, sr, 16000, false, 0.6, seed);
+      steppedDecay(out, n, sr, 0.25, vel * 0.7);
+    } else return false;
+    fades(v.env, n, sr, 0.0005, 0.01);
+    applyEnv(out, v.env, n, 1);
+    return true;
+  }
+  if (kit.special === 'gated') {
+    if (code === DRUM.snare || code === DRUM.clap) {
+      if (code === DRUM.snare) snare(v, n, sr, kit.snare, vel, seed);
+      else clap(v, n, sr, 0.1, vel, seed);
+      // The gated reverb: a burst of bright noise held level, then the gate shuts on everything at once.
+      zero(v.a, n);
+      addNoise(v.a, n, 0.5, seed + 5);
+      zero(v.b, n);
+      svf(v.a, v.b, n, sr, BP, 0.7, { f: 2600 });
+      const hold = Math.min(n, sec(0.21, sr));
+      const cut = sec(0.012, sr);
+      const rise = sec(0.004, sr);
+      for (let i = 0; i < n; i++) {
+        const gate = i < hold ? 1 : i < hold + cut ? 1 - (i - hold) / cut : 0;
+        v.L[i] = v.L[i] * gate + v.b[i] * gate * Math.min(1, i / rise) * 0.55 * vel;
+      }
+      fades(v.env, n, sr, 0.0005, 0.01);
+      applyEnv(v.L, v.env, n, 1);
+      return true;
+    }
+    if (code === DRUM.tomLow || code === DRUM.tomMid || code === DRUM.tomHigh) {
+      // A synth tom: a sine that dives in pitch.
+      const f0 = code === DRUM.tomLow ? 90 : code === DRUM.tomMid ? 125 : 170;
+      kick(v, n, sr, { f0: f0 * 2.3, f1: f0, pT: 0.12, aT: 0.4, click: 0.2, drive: 1.3, len: 0 }, vel, seed);
+      return true;
+    }
+    return false;
+  }
+  if (kit.special === '808' && code === DRUM.snare) {
+    // The trap snare: a clap layered on a snare.
+    clap(v, n, sr, 0.14, vel, seed);
+    v.b.set(v.L.subarray(0, n));
+    snare(v, n, sr, kit.snare, vel * 0.7, seed + 3);
+    for (let i = 0; i < n; i++) v.L[i] += 0.8 * v.b[i];
+    return true;
+  }
+  return false;
+}
 
 /** How long each drum rings, in seconds. */
 function drumLen(kit: KitDef, code: number): number {
@@ -1365,6 +1832,10 @@ function drumKit(name: KitName): Instrument {
     length: (ev, _gate, sr) => sec(drumLen(kit, ev.p), sr),
     render(v, ev, _gate, n, sr, seed) {
       const vel = 0.25 + 0.75 * ev.v;
+      if (kit.special && specialDrum(kit, v, ev.p, n, sr, vel, seed)) {
+        if (kit.crush) crush(v.L, n, kit.crush);
+        return;
+      }
       switch (ev.p) {
         case DRUM.kick:
           kick(v, n, sr, kit.kick, vel, seed);
@@ -1601,6 +2072,26 @@ export const INSTRUMENTS: Record<InstrumentId, Instrument> = {
   swell,
   wind,
   resonator,
+  supersaw,
+  'pluck-trance': pluckTrance,
+  'bass-808': bass808,
+  'bass-reese': bassReese,
+  'bass-acid': bassAcid,
+  'bass-tri': bassTri,
+  'chip-pulse': chipPulse,
+  'fm-epiano': fmEpiano,
+  'fm-bass': fmBass,
+  'arp-fm': arpFm,
+  'guitar-metal': guitarMetal,
+  'orch-hit': orchHit,
+  horns,
+  vinyl,
+  'kit-trap': drumKit('trap'),
+  'kit-break': drumKit('break'),
+  'kit-chip': drumKit('chip'),
+  'kit-909': drumKit('909'),
+  'kit-metal': drumKit('metal'),
+  'kit-80s': drumKit('80s'),
 };
 
 export const INSTRUMENT_NAMES: Record<InstrumentId, string> = {
@@ -1642,4 +2133,24 @@ export const INSTRUMENT_NAMES: Record<InstrumentId, string> = {
   swell: 'Reverse swell',
   wind: 'Wind',
   resonator: 'Metal resonator',
+  supersaw: 'Supersaw (trance)',
+  'pluck-trance': 'Trance pluck',
+  'bass-808': '808 bass',
+  'bass-reese': 'Reese bass (drum and bass)',
+  'bass-acid': 'Acid bass (303 style)',
+  'bass-tri': 'Triangle bass (8-bit)',
+  'chip-pulse': 'Pulse lead (8-bit)',
+  'fm-epiano': 'FM electric piano (16-bit)',
+  'fm-bass': 'FM slap bass (16-bit)',
+  'arp-fm': 'FM pluck',
+  'guitar-metal': 'Metal guitar (power chords)',
+  'orch-hit': 'Orchestra hit',
+  horns: 'Horns',
+  vinyl: 'Vinyl crackle',
+  'kit-trap': 'Trap drums (808)',
+  'kit-break': 'Breakbeat drums',
+  'kit-chip': 'Chip drums (8-bit noise)',
+  'kit-909': 'Techno drums (909 style)',
+  'kit-metal': 'Metal drums (double kick)',
+  'kit-80s': '80s drums (gated snare)',
 };

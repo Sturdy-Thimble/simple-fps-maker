@@ -40,6 +40,21 @@ const FLAVOURS: Record<GenreId, Flavour> = {
   fantasy: { lead: 'brass', chords: 'strings', kit: 'kit-folk', bass: 'bass-pluck', sparkle: 'harp' },
   survival: { lead: 'strings', chords: 'pad-dark', kit: 'kit-horror', bass: 'bass-sub', sparkle: 'keys' },
   menu: { lead: 'brass', chords: 'pad-warm', kit: 'kit-orchestral', bass: 'bass-sub', sparkle: 'bell' },
+  // MX: the new genres.
+  chiptune: { lead: 'chip-pulse', chords: 'chip-pulse', kit: 'kit-chip', bass: 'bass-tri', sparkle: 'chip-pulse' },
+  'sixteen-bit': { lead: 'brass', chords: 'fm-epiano', kit: 'kit-tracker', bass: 'fm-bass', sparkle: 'arp-fm' },
+  boomer: { lead: 'lead-saw', chords: 'guitar-metal', kit: 'kit-metal', bass: 'bass-dist', sparkle: 'bell' },
+  synthwave: { lead: 'lead-saw', chords: 'supersaw', kit: 'kit-80s', bass: 'bass-synth', sparkle: 'arp-pluck' },
+  techno: { lead: 'lead-saw', chords: 'pad-dark', kit: 'kit-909', bass: 'bass-acid', sparkle: 'arp-pluck' },
+  trance: { lead: 'supersaw', chords: 'supersaw', kit: 'kit-909', bass: 'bass-synth', sparkle: 'pluck-trance' },
+  dnb: { lead: 'keys', chords: 'pad-dark', kit: 'kit-break', bass: 'bass-reese', sparkle: 'arp-pluck' },
+  metal: { lead: 'guitar-lead', chords: 'guitar-metal', kit: 'kit-metal', bass: 'bass-dist', sparkle: 'bell' },
+  thrash: { lead: 'guitar-lead', chords: 'guitar-metal', kit: 'kit-metal', bass: 'bass-dist', sparkle: 'bell' },
+  hiphop: { lead: 'flute', chords: 'keys', kit: 'kit-break', bass: 'bass-sub', sparkle: 'bell' },
+  trap: { lead: 'pluck-trance', chords: 'choir', kit: 'kit-trap', bass: 'bass-808', sparkle: 'bell' },
+  cinematic: { lead: 'horns', chords: 'orch-hit', kit: 'kit-orchestral', bass: 'bass-sub', sparkle: 'harp' },
+  orchestral: { lead: 'brass', chords: 'strings', kit: 'kit-orchestral', bass: 'strings', sparkle: 'harp' },
+  ambient: { lead: 'keys', chords: 'pad-warm', kit: 'kit-electro', bass: 'bass-sub', sparkle: 'bell' },
 };
 
 const DEFAULT_RECIPE: MusicRecipe = { v: 1, name: 'Stinger', seed: 1, mood: 'heroic', genre: 'military', intensity: 0.6, key: 'C', tempo: 120 };
@@ -359,8 +374,8 @@ export function renderStinger(id: StingerId, recipe?: MusicRecipe, opts: { sampl
   const sk = sketch(STINGERS.some((s) => s.id === id) ? id : 'victory', r, minor, f);
   const parts: ScorePart[] = sk.parts.map((p) => {
     let notes: NoteEvent[] = p.notes.map(([t, d, pitch, v, a]) => ({ t, d, p: pitch, v: v ?? 0.8, a }));
-    // A synth guitar plays power chords: one note per chord is enough.
-    if (p.inst === 'guitar' && p.chordRoots) {
+    // A synth guitar plays power chords: one note per chord is enough (MX: the metal guitar and orchestra hit too).
+    if ((p.inst === 'guitar' || p.inst === 'guitar-metal' || p.inst === 'orch-hit') && p.chordRoots) {
       const seen = new Set<number>();
       notes = notes.filter((n) => (seen.has(n.t) ? false : (seen.add(n.t), true))).map((n) => ({ ...n, p: n.p + 12, x: [7, 12] }));
     }
