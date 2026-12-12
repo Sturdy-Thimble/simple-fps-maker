@@ -1,4 +1,4 @@
-import { FilePlus, FolderOpen, Package, Play, Redo2, Save, Search, Settings, Undo2, FileArchive, SquarePlay, MonitorPlay, Users, History } from 'lucide-react';
+import { FilePlus, FolderOpen, Package, Play, Redo2, Save, Search, Settings, Undo2, FileArchive, SquarePlay, MonitorPlay, Users, History, CopyPlus } from 'lucide-react';
 import { useState } from 'react';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { playTargetFor } from '../../project/campaign';
@@ -79,7 +79,31 @@ export function Toolbar() {
           <Save size={17} />
           <span>Save</span>
         </button>
-        <button className="tb-btn" data-tip="Download a backup file of this project (.sfm)" onClick={() => void store.exportPackage()}>
+        <button
+          className="tb-btn tb-save-as"
+          aria-label="Save As"
+          data-tip="Save As: save this project under a new name, as a separate project (the original stays as last saved)"
+          data-testid="save-as-button"
+          disabled={!project || saving}
+          onClick={() =>
+            project &&
+            store.openDialog({
+              kind: 'prompt',
+              title: 'Save As',
+              label: 'Name of the new project',
+              value: `${project.name} (copy)`,
+              confirmLabel: 'Save As',
+              onConfirm: (v) => {
+                store.closeDialog();
+                if (v.trim()) void store.saveAsCopy(v);
+              },
+            })
+          }
+        >
+          <CopyPlus size={17} />
+          <span>Save As</span>
+        </button>
+        <button className="tb-btn tb-backup" aria-label="Backup" data-tip="Download a backup file of this project (.sfm)" onClick={() => void store.exportPackage()}>
           <FileArchive size={17} />
           <span>Backup</span>
         </button>

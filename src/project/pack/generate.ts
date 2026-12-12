@@ -25,6 +25,7 @@ import { makeId } from '../ids';
 import { addCoopStarts } from './coop';
 import { normalizePackOptions } from './save';
 import { checkPack } from './validate';
+import { nameFollowsTitle } from '../naming';
 import type { GamePack, PackMap, PackOptions } from './types';
 
 export type StandaloneMode = 'horde' | 'deathmatch' | 'team';
@@ -421,8 +422,11 @@ function finishSettings(
   const titleTune = levels.find((l) => l.id === first)?.environment.music ?? null;
   const startGone = !levels.some((l) => l.id === s.startLevelId);
   const play = campaign && (fresh || s.export.play === 'maps' || !project0.campaigns.length) ? `campaign:${campaign.campaignId}` : s.export.play;
+  // SAVE: a fresh project takes the game's title as its own name too (Save and Open show it), unless it was named apart.
+  const name = fresh && o.title.trim() && nameFollowsTitle(project) ? o.title.trim().slice(0, 120) : project.name;
   return {
     ...project,
+    name,
     levels,
     settings: {
       ...s,

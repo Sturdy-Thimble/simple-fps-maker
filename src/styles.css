@@ -530,6 +530,10 @@ kbd {
     gap: 5px;
     padding: 0 6px;
   }
+  /* SAVE: with Save As on the top bar, Backup shows its icon only here too (its tip and label name it). */
+  .editor:not(.compact) .tb-btn.tb-backup > span {
+    display: none;
+  }
 }
 /* FXA: with Play from Title and Test Multiplayer on the top bar, a full layout under 1400 px wide shows the
    logo without the words beside it (as small screens do), so the project name still has room to show whole (EDT-29). */
@@ -538,6 +542,10 @@ kbd {
     min-width: 0;
   }
   .editor:not(.compact) .brand-text {
+    display: none;
+  }
+  /* SAVE: Save As shows its icon only here (its tip and label name it), so the project name keeps its room. */
+  .editor:not(.compact) .tb-btn.tb-save-as > span {
     display: none;
   }
 }

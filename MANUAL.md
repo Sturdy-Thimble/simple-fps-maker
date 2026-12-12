@@ -111,6 +111,11 @@ Everything you do can be undone with **Ctrl+Z** and redone with **Ctrl+Y**. Pres
 
 **Saving by itself.** A new project is saved as soon as it is made. After that, while **Save the project by itself every 15 minutes** is on (the default; the switch is in **Settings** and in the **New project** window), unsaved changes are saved for you 15 minutes after the last save, never during a playtest. Turn it off when you only want to try things out: nothing is then saved until you press **Save**. If the project was saved in another tab meanwhile, the timed save leaves it and tells you.
 
+**Names, Save As and backups.** A project has its own name (shown at the top right; click it to rename) and its game's title (the title screen and exported games). While the two are the same, or the project is still called **My Game**, changing the **Game title** (in the map's properties, the Export window or the Game Generator) renames the project too, so **Save**, the project list, **Backup** files and exported games all use the new name. Give them different names on purpose and each keeps its own. A project saved before this that was still called "My Game" but whose game had its own title takes that title the next time you save it.
+- **Save** (Ctrl+S) keeps the open project in this browser under its name.
+- **Save As** (beside Save; on narrower windows just its icon) saves the project under a new name as a separate project and opens it; the original stays as it was last saved.
+- **Backup** downloads the project as a `.sfm` file named after it. **Open → Import** restores one (as a copy if this browser already has it).
+
 ### Version History, backups and recovery
 
 Simple FPS Maker - Retro keeps earlier versions of your project in this browser, so one bad change can't cost you your work. Open them with **History** in the top bar, then **Version History**.

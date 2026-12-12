@@ -63,6 +63,7 @@ import { levelProblems } from './problems';
 import { ProjectError } from '../project/normalize';
 import { normalizeCredit } from '../project/originality/credits';
 import { buildPackage, packageFileName } from '../project/package';
+import { titleNameFor, withGameTitle } from '../project/naming';
 import { readAnyProject } from '../export/game';
 import { applyImport, importSummary, planImport, type ImportPick, type ImportPlan, type ImportSource } from '../project/importing';
 import { readImportSource } from './importSource';
@@ -1773,6 +1774,13 @@ export class EditorStore {
   save(opts: { force?: boolean; quiet?: boolean } = {}): Promise<boolean> {
     if (!this.state.project) return Promise.resolve(false);
     this.settle();
+    // SAVE: a project still called "My Game" whose game has its own title (made before the fix) is saved by that title.
+    const named = titleNameFor(this.state.project);
+    if (named) {
+      const was = this.state.project.name;
+      this.renameProject(named);
+      this.log('info', `Named the project "${named}" after its game (it was still "${was}"). Rename it with the name at the top right.`, !opts.quiet);
+    }
     if (this.saveQueued) return this.saveQueued;
     if (this.saveRunning) {
       // Saving again while a save is being written (Ctrl+S twice): one more save after it, of what is open then.
@@ -1901,12 +1909,15 @@ export class EditorStore {
     });
   }
 
-  /** Save the open project as a new project (with its pictures and sounds) and go on with the copy. Returns its id. */
-  async saveAsCopy(): Promise<string | null> {
+  /**
+   * Save the open project as a new project (with its pictures and sounds) and go on with the copy. Returns its id.
+   * SAVE: Save As gives it a name (`wanted`); the project it came from stays as it was last saved.
+   */
+  async saveAsCopy(wanted?: string): Promise<string | null> {
     const p = this.state.project;
     if (!p) return null;
     const now = Date.now();
-    const name = `${p.name} (copy)`;
+    const name = (wanted?.trim() || `${p.name} (copy)`).slice(0, 120);
     // An AI request still waiting ends as the copy opens (see dropBatch): the copy is made without what it changed so far.
     const b = this.batch;
     const mine = b?.async && b.outer.base?.id === p.id && b.parts.length ? this.rebase(b, b.outer.base, b.outer.seqAt, () => true).out : p;
@@ -1929,7 +1940,11 @@ export class EditorStore {
     if (this.state.project === p) this.set({ savedProject: p }); // the changes are safe in the copy
     this.loadIntoEditor(copy);
     await this.refreshProjects();
-    this.log('success', `Saved your version as "${name}". The other version is still "${p.name}".`, true);
+    this.log(
+      'success',
+      wanted ? `Saved as "${name}" (now open). "${p.name}" stays as it was last saved.` : `Saved your version as "${name}". The other version is still "${p.name}".`,
+      true,
+    );
     return copy.id;
   }
 
@@ -3825,7 +3840,8 @@ export class EditorStore {
   }
 
   setGameTitle(title: string): void {
-    this.edit('Change game title', (p) => (p.settings.title === title ? p : { ...p, settings: { ...p.settings, title } }));
+    // SAVE: the project's own name (Save, Open, Backup) goes along with the game's while they are the same.
+    this.edit('Change game title', (p) => withGameTitle(p, title));
   }
 
   /** The creator's "Players can jump" setting (for the whole game). */
