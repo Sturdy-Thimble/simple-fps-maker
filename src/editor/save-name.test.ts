@@ -79,6 +79,10 @@ describe('SAVE: the game title and the project name', () => {
     });
     expect(r.project.name).toBe('Dead Harbour');
     expect(r.project.settings.title).toBe('Dead Harbour');
+    // A fresh project the creator named keeps its name (its game takes the title).
+    const mine = generatePack(createProjectFromTemplate('Rich', 'empty'), { title: 'Harbour', seed: 'SAVE-T3', horde: 1, deathmatch: 0, team: 0, campaign: { ...DEFAULT_PACK_OPTIONS.campaign, enabled: false } });
+    expect(mine.project.name).toBe('Rich');
+    expect(mine.project.settings.title).toBe('Harbour');
     // Into a project with its own name and maps: nothing renamed.
     const own = createProjectFromTemplate('My own project', 'starter-room');
     const r2 = generatePack(
