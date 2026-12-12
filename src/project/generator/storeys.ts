@@ -29,6 +29,7 @@ import type { Area, Plan } from './plan';
 import type { GenMode, SizeId } from './rules';
 import type { SettingId } from './themes';
 import type { AreaHint } from '../checkpointgen/analyse';
+import type { StoreyTarget } from './structure';
 
 /** What a storey part is: a whole floor over a room, a mezzanine overlooking one, a roof, a bridge, a tower floor. */
 export type StoreyKind = 'upper' | 'gallery' | 'roof' | 'bridge' | 'tower';
@@ -68,6 +69,11 @@ export interface StoreyInput {
   rng: Rng;
   /** Tests only: why storeys were or were not built, line by line (never read by the build; draws nothing from rng). */
   trace?: string[];
+  /**
+   * STRUCT (Single building / Town / City): the floors asked for, instead of the chance, the size's and the setting's
+   * caps: how tall, and how many of the rooms that can hold one get floors above. Absent: as before.
+   */
+  target?: StoreyTarget;
 }
 
 export interface StoreyResult {
@@ -231,12 +237,17 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
     return none;
   }
   const simple = i.complexity < 3;
+  const target = i.target;
+  if (target && target.floors < 2) {
+    tr?.push('one floor asked');
+    return none;
+  }
   const chance = simple ? CHANCE_SIMPLE[i.size] : Math.min(0.97, (STOREY_SWITCH.stack ? CHANCE_S2 : CHANCE)[i.size] + 0.1 * (i.complexity - 3));
-  if (!rng.chance(chance * SETTING_SHARE[i.setting ?? 'indoor'])) {
+  if (!target && !rng.chance(chance * SETTING_SHARE[i.setting ?? 'indoor'])) {
     tr?.push('chance said no');
     return none;
   }
-  const want = simple ? 1 : rng.int(1, Math.max(1, MOST[i.size] - (i.complexity < 4 ? 1 : 0)));
+  let want = target ? 1 : simple ? 1 : rng.int(1, Math.max(1, MOST[i.size] - (i.complexity < 4 ? 1 : 0)));
   const W = built.floor.width;
   const H = built.floor.height;
   const startCell = cellOfArea(built, plan.start, built.floor);
@@ -253,8 +264,12 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
   const rooms = plan.areas
     .filter((a) => a.kind === 'room' && a.floorHeight === 0 && !built.balconies.has(a.id) && built.looks[a.id]?.ceiling !== SKY)
     .map((a) => ({ a, r: rng.next() }))
-    .sort((p, q) => (ROLE_ORDER[p.a.role] ?? 2) - (ROLE_ORDER[q.a.role] ?? 2) || p.r - q.r)
+    .sort((p, q) => (target ? roomy(q.a) - roomy(p.a) : 0) || (ROLE_ORDER[p.a.role] ?? 2) - (ROLE_ORDER[q.a.role] ?? 2) || p.r - q.r)
     .map((p) => p.a);
+  // STRUCT: that share of the rooms (the roomiest first: the most likely to take every floor asked).
+  if (target) want = Math.max(1, Math.round(rooms.length * target.share));
+  // (STRUCT: the tallest building reached so far, and whether the floors asked are reached: until then, more rooms.)
+  let tallest = 1;
   if (tr) {
     const kinds = new Map<string, number>();
     for (const a of plan.areas) {
@@ -286,8 +301,10 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
   const outdoor = yard ? { floor: built.looks[yard.id].floor, light: built.looks[yard.id].light } : null;
   const roofChance = Math.min(0.8, ROOF_CHANCE[i.size] + (i.complexity >= 5 ? 0.1 : 0));
   for (const a of rooms) {
-    if (parts.filter((p) => p.floor === 1).length >= want) break;
-    const designs = designsFor(a, stack[0], built, rng, doors).slice(0, 2);
+    if (parts.filter((p) => p.floor === 1).length >= want && (!target || tallest >= target.floors)) break;
+    // (STRUCT: floors above: a whole floor over the room before a mezzanine, which is only ever two floors.)
+    const designs0 = designsFor(a, stack[0], built, rng, doors);
+    const designs = (target && target.floors > 2 ? [...designs0].sort((p, q) => Number(p.kind === 'gallery') - Number(q.kind === 'gallery')) : designs0).slice(0, 2);
     if (tr) {
       const r = insideOf(a);
       tr.push(
@@ -314,7 +331,7 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
       if (d.kind === 'upper') {
         let under: Base = v;
         const sky = outdoor && rng.chance(roofChance) ? outdoor : null;
-        const height = Math.max(STOREY_SWITCH.stack ? buildingHeight(i, rng) : 2, sky ? 3 : 2);
+        const height = target ? targetHeight(target, tallest, rng) : Math.max(STOREY_SWITCH.stack ? buildingHeight(i, rng) : 2, sky ? 3 : 2);
         let prev = d;
         let pi = parts.length - 1;
         for (let k = 2; k < height; k++) {
@@ -333,6 +350,7 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
           prev = lm.design;
         }
       }
+      tallest = Math.max(tallest, ...parts.filter((p) => p.area === a.id).map((p) => p.floor + 1));
       break;
     }
   }
@@ -395,6 +413,27 @@ function buildingHeight(i: StoreyInput, rng: Rng): number {
   let t = rng.next() * mix.reduce((s, [, w]) => s + w, 0);
   for (const [h, w] of mix) if ((t -= w) < 0) return h;
   return 2;
+}
+
+/**
+ * STRUCT: a building's floors (the ground counted): a Single building's every building tries for the floors asked; in a
+ * town or a city the first one does (the tallest), the others from 2 up, lower more often in a town, higher in a city.
+ */
+function targetHeight(t: StoreyTarget, tallest: number, rng: Rng): number {
+  if (t.exact || tallest < t.floors) return t.floors;
+  const hs = Array.from({ length: t.floors - 1 }, (_, k) => k + 2);
+  return rng.weighted(
+    hs,
+    hs.map((h) => (t.taller ? 1 + (h - 2) * 0.5 : 1 / (h - 1))),
+  );
+}
+
+/** STRUCT: how roomy a room's inside is (its smaller side first: a stairwell needs both). */
+function roomy(a: Area): number {
+  const r = insideOf(a);
+  const w = r.x1 - r.x0 + 1;
+  const h = r.y1 - r.y0 + 1;
+  return Math.min(w, h) * 100 + Math.max(w, h);
 }
 
 /** A floor cell of area `id` on the ground (its first one), or -1. */

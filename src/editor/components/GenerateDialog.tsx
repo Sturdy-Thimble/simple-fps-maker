@@ -33,6 +33,7 @@ import { MATCH_PRESETS, presetOptions } from '../../project/generator/matchPrese
 import { CAMPAIGN_PRESETS, FORM_NAMES, campaignPresetOptions } from '../../project/generator/campaignPresets';
 import { placeKindsFor } from '../../project/generator/places';
 import { FORM_IDS } from '../../project/generator/plan';
+import { DEFAULT_FLOORS, DENSITY_IDS as BUILDING_DENSITIES, DENSITY_INFO as BUILDING_DENSITY_INFO, STRUCTURE_IDS, STRUCTURE_INFO, structureLine, type StructureId } from '../../project/generator/structure';
 import { addGenerated, addRun, contextOf, generateRun } from '../../project/generator/project';
 import { LOCK_KEYS, randomOptions, type LockKey } from '../../project/generator/randomize';
 import { SCORE_NAMES, diagnose, type ScorePart } from '../../project/generator/score';
@@ -231,6 +232,9 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
     });
 
   const versus = o.mode === 'deathmatch' || o.mode === 'team' || o.mode === 'horde';
+  // STRUCT: the structure asked for (Auto: none) and its floors.
+  const structure: StructureId | null = o.structure && o.structure !== 'auto' ? o.structure : null;
+  const floors = structure ? Math.max(structure === 'building' ? 1 : 2, Math.min(5, o.floors ?? DEFAULT_FLOORS[structure])) : 3;
   const difficulty = (o.difficulty ?? 'medium') as Difficulty;
   const complexity = o.complexity ?? 3;
   const footer = (
@@ -360,7 +364,60 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
               />
             </Field>
           )}
+          {/* STRUCT (owner, 2026-12-12): what the map is built as, first: a single building, a town or a city. */}
+          <h4 className="gen-head">Structure</h4>
+          <div className="gen-settings" role="radiogroup" aria-label="Structure">
+            {(['auto', ...STRUCTURE_IDS] as const).map((s) => (
+              <button
+                key={s}
+                role="radio"
+                aria-checked={(o.structure ?? 'auto') === s}
+                className={`gen-card gen-setting${(o.structure ?? 'auto') === s ? ' on' : ''}`}
+                onClick={() => set({ structure: s })}
+                data-testid={`gen-structure-${s}`}
+                data-tip={STRUCTURE_INFO[s].hint}
+              >
+                {STRUCTURE_INFO[s].name}
+              </button>
+            ))}
+          </div>
+          {structure && (
+            <>
+              <Field
+                label={structure === 'building' ? 'Floors' : 'Tallest buildings'}
+                hint={structure === 'building' ? 'How many floors the building has, joined by stairs.' : 'The most floors a building gets (some stay lower).'}
+              >
+                <Segmented
+                  value={floors}
+                  options={[1, 2, 3, 4, 5]
+                    .filter((n) => structure === 'building' || n >= 2)
+                    .map((n) => ({ value: n, label: `${n}`, tip: `${n} floor${n === 1 ? '' : 's'}` }))}
+                  onChange={(n) => set({ floors: n })}
+                  testId="gen-floors"
+                />
+              </Field>
+              {structure !== 'building' && (
+                <Field label="Buildings" hint="How much of the ground is built on.">
+                  <Segmented
+                    value={o.buildings ?? 'some'}
+                    options={BUILDING_DENSITIES.map((d) => ({ value: d, label: BUILDING_DENSITY_INFO[d].name, tip: BUILDING_DENSITY_INFO[d].hint }))}
+                    onChange={(buildings) => set({ buildings })}
+                    testId="gen-buildings"
+                  />
+                </Field>
+              )}
+              <p className="muted gen-hint" data-testid="gen-structure-hint">
+                {STRUCTURE_INFO[structure].hint}
+                {versus ? ' In this mode the map is one floor (floors above are built on campaign and co-op maps).' : ''}
+              </p>
+            </>
+          )}
           <h4 className="gen-head">Setting</h4>
+          {structure && (
+            <p className="muted gen-hint" data-testid="gen-setting-by-structure">
+              The structure sets it: {structure === 'building' ? 'an indoor building' : 'a town or city'}. Choose Auto above to pick a setting.
+            </p>
+          )}
           <div className="gen-settings" role="radiogroup" aria-label="Setting">
             {(['random', ...SETTING_IDS] as const).map((s) => (
               <button
@@ -369,6 +426,7 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
                 aria-checked={(o.setting ?? 'random') === s}
                 className={`gen-card gen-setting${(o.setting ?? 'random') === s ? ' on' : ''}`}
                 onClick={() => set({ setting: s })}
+                disabled={!!structure}
                 data-testid={`gen-setting-${s}`}
                 data-tip={SETTING_INFO[s].hint}
               >
@@ -761,6 +819,11 @@ function Preview({ result, busy, onChangeMusic }: { result: GenResult | null; bu
         Code <b data-testid="gen-result-code">{s.code}</b> · {s.minutes} · {s.enemies} enemies · {s.secrets} {s.secrets === 1 ? 'secret' : 'secrets'} · made in{' '}
         {Math.round(result.ms)} ms
       </p>
+      {result.ok && result.structure && (
+        <p className="muted" data-testid="gen-structure-result">
+          {structureLine(result.structure)}
+        </p>
+      )}
       {result.ok && result.simplified && (
         <p className="muted" data-testid="gen-simplified">
           {result.simplified}

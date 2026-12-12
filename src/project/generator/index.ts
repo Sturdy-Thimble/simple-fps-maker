@@ -49,6 +49,21 @@ import { tooRoundabout } from './route';
 import { placePowerups, type PlacedPower } from './powerups';
 import { isDuration, type PowerDuration } from '../powers';
 import { characterVoice } from '../voices';
+import {
+  BUILT_UP,
+  DEFAULT_FLOORS,
+  STRUCTURE_SETTING,
+  cleanFloors,
+  isDensity as isBuildingDensity,
+  isStructure,
+  storeyTarget,
+  structureReport,
+  structureSize,
+  streets,
+  type BuildingDensity,
+  type StructureId,
+  type StructureReport,
+} from './structure';
 
 export type { GenMode, SizeId, SettingId };
 export type WeaponChoice = 'theme' | 'game' | 'any';
@@ -145,6 +160,16 @@ export interface GenOptions {
    * is made exactly as before.
    */
   notes?: boolean;
+  /**
+   * STRUCT (owner, 2026-12-12): what the map is built as: 'building' (one building of `floors` floors), 'town'
+   * (separate buildings among streets and yards) or 'city' (blocks between crossing streets, buildings of 2 to
+   * `floors` floors; Large or Huge). It sets the setting. Absent or 'auto': the map is made exactly as before.
+   */
+  structure?: StructureId | 'auto';
+  /** STRUCT: Single building: its floors (1 to 5); Town and City: the tallest building's (2 to 5). */
+  floors?: number;
+  /** STRUCT: Town and City: how much of the ground is built on. */
+  buildings?: BuildingDensity;
 }
 
 export const ROUTE_IDS = ['straightforward', 'exploring', 'complex'] as const;
@@ -249,6 +274,8 @@ export interface GenResult {
   /** Which variation passed (0 = the first). */
   /** Campaign and co-op: the layout's signature (pass it in GenContext.avoid to keep the next maps from repeating it). */
   signature?: LayoutSignature;
+  /** STRUCT: what a Single building, Town or City came out as (absent: no structure asked). */
+  structure?: StructureReport;
   attempt: number;
   ok: boolean;
   /** Milliseconds it took. */
@@ -291,13 +318,26 @@ export function normalizeOptions(raw: Partial<GenOptions>): GenOptions {
   // mean route (an explicit route wins), and the floor plan is then left to the map.
   const spoken = (ROUTE_IDS as readonly string[]).includes(String(o.layout)) ? (String(o.layout) as RouteId) : null;
   const route: RouteId = ROUTE_IDS.includes(o.route as RouteId) ? (o.route as RouteId) : (spoken ?? 'straightforward');
+  // STRUCT: a structure sets the setting (and a city's size and layout); none: nothing here changes.
+  const structure = isStructure(o.structure) ? o.structure : undefined;
+  const built = structure
+    ? {
+        structure,
+        floors: cleanFloors(o.floors ?? DEFAULT_FLOORS[structure], structure),
+        buildings: isBuildingDensity(o.buildings) ? o.buildings : ('some' as const),
+        setting: STRUCTURE_SETTING[structure],
+        size: structureSize(structure, o.size),
+        ...(structure === 'city' && (o.layout === 'auto' || !LAYOUT_IDS.includes(o.layout)) ? { layout: 'grid' as const } : {}),
+      }
+    : null;
   return {
     ...o,
+    ...(built ?? { structure: undefined, floors: undefined, buildings: undefined }),
     complexity: clamp(Math.round(Number(o.complexity) || 3), 1, 5),
     chaos: clamp(Math.round(Number(o.chaos) || 0), 0, 100),
     code: cleanCode(o.code),
     mixIn: o.mixIn && o.mixIn !== o.theme ? o.mixIn : null,
-    layout: LAYOUT_IDS.includes(o.layout) ? o.layout : 'auto',
+    layout: built?.layout ?? (LAYOUT_IDS.includes(o.layout) ? o.layout : 'auto'),
     route,
     // A straightforward campaign is never a maze.
     maze: !!o.maze && !((o.mode === 'campaign' || o.mode === 'coop') && route === 'straightforward'),
@@ -339,7 +379,16 @@ function canonical(o: GenOptions): string {
     ...(o.form && o.form !== 'auto' ? [`form:${o.form}`] : []),
     ...(o.route && o.route !== 'straightforward' && (o.mode === 'campaign' || o.mode === 'coop') ? [`route:${o.route}`] : []),
     ...(o.mode === 'horde' && o.hordeStyle && o.hordeStyle !== 'auto' ? [`horde:${o.hordeStyle}`] : []),
+    ...structureKey(o),
   ].join('|');
+}
+
+/** STRUCT: the tallest building's floors (the ground counted). */
+const tallestOf = (parts: readonly { floor: number }[] | undefined) => 1 + Math.max(0, ...(parts ?? []).map((p) => p.floor));
+
+/** STRUCT: the structure's part of a map's seed (none: nothing, so every other map keeps its seed). */
+function structureKey(o: GenOptions): string[] {
+  return isStructure(o.structure) ? [`structure:${o.structure}:${o.floors ?? '-'}:${o.buildings ?? '-'}`] : [];
 }
 
 /** Which theme and setting a run of options really uses (Random resolved from the code). */
@@ -586,13 +635,17 @@ export function buildOnce(
             (o.sketch ?? []).join('/'),
             JSON.stringify(o.brief?.spaces ?? []),
             attempt,
+            ...structureKey(o),
           ].join('|'),
         ),
       )
     : rng;
   // The place's outline (its building form), from the walls' stream.
   const asked = FORM_IDS.find((x) => x === o.form);
-  const form = campaignLike && place ? (asked ?? srng.fork('form').pick(formsFor(place))) : undefined;
+  // (STRUCT: a city is its street grid, not a building's outline.)
+  const form = campaignLike && place && o.structure !== 'city' ? (asked ?? srng.fork('form').pick(formsFor(place))) : undefined;
+  const structure = isStructure(o.structure) ? o.structure : null;
+  const townLike = structure === 'town' || structure === 'city';
   const kit = placeKit(themeKit(theme), place ?? undefined);
   const brief = o.brief;
   const tune = briefTune(brief);
@@ -629,13 +682,17 @@ export function buildOnce(
       personality,
       sketch: o.sketch ?? undefined,
       ...(campaignLike ? { route: o.route ?? 'straightforward' } : {}),
-      ...(campaignLike && place ? { dense: true, big: GRAMMAR[theme.id]?.big ?? 0, ...(o.sketch?.length ? {} : { form }) } : {}),
+      ...(campaignLike && place ? { dense: true, big: GRAMMAR[theme.id]?.big ?? 0, ...(o.sketch?.length || !form ? {} : { form }) } : {}),
+      ...(townLike ? { structure: structure!, density: o.buildings ?? 'some' } : {}),
     },
     srng.fork('plan'),
   );
   // (A Small place has smaller side rooms: Small and Large stay far apart in size, QA2-1.)
-  if (!arena) placeRects(plan, srng.fork('rects'), personality.roomShare, campaignLike && !!place, campaignLike && place && o.size === 'small' ? 0.3 : 0);
-  if (!arena) assignHeights(plan, cx.heights, srng.fork('heights'), campaignLike && place ? 4 : o.complexity >= 2 ? 2 : 0, campaignLike && !!place);
+  // (STRUCT: a town's or a city's buildings fill more of their plots: bigger footprints, room for a stairwell.)
+  if (!arena)
+    placeRects(plan, srng.fork('rects'), personality.roomShare + (townLike ? BUILT_UP : 0), campaignLike && !!place, campaignLike && place && o.size === 'small' ? 0.3 : 0);
+  // (STRUCT: a structure's floors are real floors: its rooms stand at street level, not on split levels.)
+  if (!arena) assignHeights(plan, structure ? [0] : cx.heights, srng.fork('heights'), campaignLike && place ? 4 : o.complexity >= 2 ? 2 : 0, campaignLike && !!place);
   // Owner spec 7.2: no identical rooms side by side (after the heights: their stairs move walls back).
   if (!arena && campaignLike) untwinRooms(plan);
   if (!arena) assignArchetypes(plan, srng.fork('jobs'), personality, theme.id, [...(brief?.spaces ?? []), ...(place?.spaces ?? [])]);
@@ -684,6 +741,7 @@ export function buildOnce(
     personality,
     propCap: Math.round(RULES.sizes[o.size].props * 0.6),
     outline: campaignLike && !!place,
+    ...(structure === 'city' ? { flatYards: true } : {}),
     doorFirst: campaignLike && o.route !== 'complex',
     guide: campaignLike && o.route === 'straightforward' ? 9 : 0,
   });
@@ -692,8 +750,18 @@ export function buildOnce(
   // else on the map moves.
   const storeyMade = arena
     ? null
-    : buildStoreys({ level, built: built0, plan, mode: o.mode, size: o.size, complexity: o.complexity, setting, rng: srng.fork('storeys') });
-  const built: Built =
+    : buildStoreys({
+        level,
+        built: built0,
+        plan,
+        mode: o.mode,
+        size: o.size,
+        complexity: o.complexity,
+        setting,
+        rng: srng.fork('storeys'),
+        ...(structure ? { target: storeyTarget(structure, o.floors ?? DEFAULT_FLOORS[structure], o.buildings ?? 'some') } : {}),
+      });
+  const built1: Built =
     storeyMade && storeyMade.parts.length
       ? {
           ...built0,
@@ -707,6 +775,8 @@ export function buildOnce(
       : storeyMade?.notes.length
         ? { ...built0, storeyNotes: storeyMade.notes }
         : built0;
+  // STRUCT: a city's streets: sidewalks along the buildings, asphalt between (looks only: nothing moves).
+  const built: Built = structure === 'city' ? { ...built1, floor: streets(built1.floor, built1.owner, plan) } : built1;
 
   // GF: the theme left to chance: a mix of weapons from any theme, from the code alone (the same on every variation).
   const mixed = o.weapons === 'theme' && (o.themeByChance || !themeById(o.theme)) ? mixedArms(allArms(), new Rng(hashString(`arms|${o.code}|${o.mode}`))) : null;
@@ -1167,16 +1237,35 @@ export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_
   // A budget of variations, by work rather than by the clock (so the same code makes the same map on any machine):
   // smaller maps are quicker to make, so they get more tries.
   const tries = RULES.tries + (o.mode !== 'campaign' && o.mode !== 'coop' ? 0 : o.size === 'small' ? 4 : o.size === 'medium' ? 2 : 0);
+  // STRUCT: a Single building, Town or City short of the floors asked (the tallest building lower), or a town with no
+  // building of floors above, or a city with few (under 3, or under three in ten of its buildings), is not good enough
+  // while another variation may do better (none: the one that comes closest kept). No structure: always 0.
+  const lacks = (r: ReturnType<typeof buildOnce>) => {
+    if (!isStructure(o.structure) || (o.mode !== 'campaign' && o.mode !== 'coop')) return 0;
+    const parts = r.built.storeys ?? [];
+    const short = Math.max(0, (o.floors ?? 1) - tallestOf(parts));
+    const rooms = r.plan.areas.filter((a) => a.kind === 'room').length;
+    const multi = new Set(parts.map((p) => p.area)).size;
+    const want = o.structure === 'city' ? Math.min(rooms, Math.max(3, Math.round(rooms * 0.3))) : o.structure === 'town' ? 1 : 0;
+    return short * 100 + Math.max(0, want - multi);
+  };
   // (Of those kept when none is good, one that is not roundabout before one that is: LVX.)
   let bestRoundabout = false;
+  let bestLacks = 0;
   for (let attempt = 0; attempt < tries; attempt++) {
     const r = buildOnce(o, ctx, attempt);
     const rb = roundabout(r);
-    const good = r.check.ok && r.score.total >= RULES.bar && (!avoid || alikeOf(r) < RULES.alike) && !padsLost(r) && !rb;
+    const lk = lacks(r);
+    const good = r.check.ok && r.score.total >= RULES.bar && (!avoid || alikeOf(r) < RULES.alike) && !padsLost(r) && !rb && lk === 0;
     if (good) return finish(r, attempt, true);
-    if (!best || (r.check.ok && !best.check.ok) || (r.check.ok === best.check.ok && (rb !== bestRoundabout ? !rb : worth(r) > worth(best)))) {
+    if (
+      !best ||
+      (r.check.ok && !best.check.ok) ||
+      (r.check.ok === best.check.ok && (lk !== bestLacks ? lk < bestLacks : rb !== bestRoundabout ? !rb : worth(r) > worth(best)))
+    ) {
       best = { ...r, attempt };
       bestRoundabout = rb;
+      bestLacks = lk;
     }
   }
   // None passed: simpler variations (fewer levels and keys, no maze), still from the same code, until one does.
@@ -1206,6 +1295,7 @@ export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_
       ...(ok && attempt >= 100 ? { simplified: SIMPLIFIED_NOTE } : {}),
       ...(r.built.storeys?.length ? { storeys: r.built.storeys } : {}),
       ...(r.built.storeyNotes?.length ? { storeyNotes: r.built.storeyNotes } : {}),
+      ...(isStructure(o.structure) ? { structure: structureReport(o.structure, o.floors ?? 1, r.level, r.plan, r.built.storeys) } : {}),
     };
   }
 }

@@ -11,6 +11,7 @@ import { KEY_COLORS, type KeyColor, type Rect } from '../types';
 import type { SettingId } from './themes';
 import { RULES, type GenMode, type SizeId } from './rules';
 import type { LayoutId, Personality } from './archetypes';
+import { CITY_PARKS, TOWN_ROOMS, cityStreet, type BuildingDensity, type StructureId } from './structure';
 
 export type AreaKind = 'room' | 'yard' | 'cave';
 export type Role = 'start' | 'hub' | 'exit' | 'boss' | 'key' | 'side' | 'path' | 'base' | 'mid';
@@ -83,7 +84,7 @@ export interface Plan {
 const key = (p: Plot) => `${p.c},${p.r}`;
 
 /** What kind of ground a plot has in each setting. */
-function plotKind(setting: SettingId, c: number, r: number, cols: number, rows: number, rng: Rng): AreaKind {
+function plotKind(setting: SettingId, c: number, r: number, cols: number, rows: number, rng: Rng, townRooms = 0.45): AreaKind {
   const edge = c === 0 || r === 0 || c === cols - 1 || r === rows - 1;
   const mid = Math.abs(c - (cols - 1) / 2) <= 0.6 && Math.abs(r - (rows - 1) / 2) <= 0.6;
   switch (setting) {
@@ -94,7 +95,7 @@ function plotKind(setting: SettingId, c: number, r: number, cols: number, rows: 
     case 'caves':
       return 'cave';
     case 'town':
-      return rng.chance(0.45) ? 'room' : 'yard';
+      return rng.chance(townRooms) ? 'room' : 'yard';
     case 'wilderness':
       return rng.chance(0.12) ? 'room' : rng.chance(0.12) ? 'cave' : 'yard';
     case 'fortress':
@@ -137,6 +138,9 @@ export interface PlanInput {
    * more; complex (or absent, as before): every key the complexity allows.
    */
   route?: 'straightforward' | 'exploring' | 'complex';
+  /** STRUCT: a town (its density: how much is built on) or a city (blocks between crossing streets); absent: as before. */
+  structure?: StructureId;
+  density?: BuildingDensity;
 }
 
 /**
@@ -444,7 +448,8 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
   const sketch = (o.sketch ?? []).map((row) => row.toUpperCase().slice(0, 12)).slice(0, 12);
   const sketched = sketch.some((row) => [...row].some((ch) => ch in SKETCH_KINDS));
   // At least 12: a room round a corridor band needs the band, a cell either side and its walls, inside the plot's margin.
-  const P = Math.max(12, (arena || o.maze ? s.plot - 2 : s.plot) + o.personality.plot);
+  // (STRUCT: a city's plots are smaller: more buildings to a block.)
+  const P = Math.max(12, (arena || o.maze ? s.plot - 2 : s.plot) + o.personality.plot - (o.structure === 'city' ? 3 : 0));
   const side = arena ? Math.round(s.map * 0.75) : s.map;
   const margin = 2;
   const mirrored = o.mode === 'team';
@@ -496,12 +501,14 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
   const outdoorBias = o.personality.outdoor;
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < half; c++) {
-      let k = plotKind(o.setting, c, r, cols, rows, rng);
+      let k = plotKind(o.setting, c, r, cols, rows, rng, o.structure === 'town' ? TOWN_ROOMS[o.density ?? 'some'] : undefined);
       // A personality leans the mix of rooms and outdoor ground (never turning caverns into anything else).
       if (k === 'room' && outdoorBias > 0 && rng.chance(outdoorBias * 0.5) && o.setting !== 'indoor') k = 'yard';
       else if (k === 'yard' && outdoorBias < 0 && rng.chance(-outdoorBias * 0.6)) k = 'room';
       // Places: buildings first. Outside town and the wilds, a good share of the open ground is built on.
       if (o.dense && k === 'yard' && o.setting !== 'town' && o.setting !== 'wilderness' && rng.chance(0.45)) k = 'room';
+      // STRUCT: a city: streets every third column and row (crossing), blocks of buildings between, a few squares.
+      if (o.structure === 'city' && !sketched) k = cityStreet(c, r, cols, rows) || rng.chance(CITY_PARKS[o.density ?? 'some']) ? 'yard' : 'room';
       if (sketched) k = SKETCH_KINDS[sketch[r]?.[c] ?? '.'] ?? k;
       kinds.set(key({ c, r }), k);
       if (mirrored) kinds.set(key({ c: cols - 1 - c, r }), k);
@@ -529,6 +536,8 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
     : formed
       ? { used: formPlots(o.form!, cols, rows, rng), snake: null, tips: null }
       : layoutPlots(layout, cols, rows, want, centre, nbrs, rng, mirrored, half);
+  // STRUCT: a city is built edge to edge: every plot of its grid is a block or a street.
+  if (o.structure === 'city' && !sketched) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) used.add(key({ c, r }));
   // A building form fills as much of the grid as the size and complexity ask (a Large map is a large place, QA2-1),
   // and leaves room for the locked zones (three areas each, and halls take two plots; DQA-8): it grows wings and
   // fills corners off its outline, inside the grid, until both fit.
@@ -565,11 +574,13 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
   }
   // A named place is buildings first: a village has houses, a research station has rooms. At least half its plots
   // (a third in the wilds, two fifths in a town) are rooms; open ground stays between them.
-  if (o.dense && !sketched && !mirrored) {
-    const share = o.setting === 'wilderness' ? 0.34 : o.setting === 'town' ? 0.4 : 0.5;
+  if (o.dense && !sketched && !mirrored && o.structure !== 'city') {
+    const share = o.structure === 'town' ? TOWN_ROOMS[o.density ?? 'some'] : o.setting === 'wilderness' ? 0.34 : o.setting === 'town' ? 0.4 : 0.5;
     const yards = [...used].filter((k) => kinds.get(k) === 'yard').sort();
     let rooms = [...used].filter((k) => kinds.get(k) === 'room').length;
-    while (yards.length && rooms < Math.ceil(used.size * share)) {
+    // (STRUCT: a town has four buildings at least, when it has room for them and some open ground.)
+    const need = Math.max(Math.ceil(used.size * share), o.structure === 'town' ? Math.min(4, used.size - 2) : 0);
+    while (yards.length && rooms < need) {
       kinds.set(yards.splice(rng.int(0, yards.length - 1), 1)[0], 'room');
       rooms++;
     }
@@ -969,6 +980,11 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
     }
     loopsMade = made;
   }
+  // STRUCT: towns and cities: streets that meet are open to each other inside a zone (no wall across a street; the
+  // zones' key gates stay).
+  if (o.structure === 'town' || o.structure === 'city')
+    for (const a of reached)
+      if (a.kind === 'yard') for (const b of [...adj.get(a.id)!].sort((p, q) => p - q)) if (areas[b].kind === 'yard' && areas[b].zone === a.zone) link(a.id, b, 'open');
   // Versus maps: no dead ends.
   if (versus)
     for (const a of reached) {

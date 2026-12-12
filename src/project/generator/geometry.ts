@@ -462,6 +462,8 @@ export interface BuildInput {
   propCap: number;
   /** Campaign and co-op places: rooms get outlines (cut, chamfered and stepped corners), fewer random jogs in corridors. */
   outline?: boolean;
+  /** STRUCT: a city: its streets are flat (no rolling ground). */
+  flatYards?: boolean;
   /**
    * LVL (owner spec 7: the locked door is seen before its key): Straightforward and exploring campaign maps: a key door
    * at the end of a corridor goes in the earlier room's wall, where the player sees it from the room before it.
@@ -489,7 +491,8 @@ export function buildGeometry(floor: Floor, i: BuildInput): Built {
   // 1. Outdoor ground: every yard plot, gently rolling; walls between yards that are not joined.
   const hills = noiseField(rng.fork('hills'), W, floor.height, 9);
   // (Places: the ground rolls twice as much, up to a storey's half either way: terrain, not a flat yard.)
-  const yardH = (a: Area, x: number, y: number) => a.floorHeight + Math.round(hills[y * W + x] * (i.outline ? 4 : i.complexity >= 2 ? 2 : 0));
+  const yardH = (a: Area, x: number, y: number) =>
+    a.floorHeight + (i.flatYards ? 0 : Math.round(hills[y * W + x] * (i.outline ? 4 : i.complexity >= 2 ? 2 : 0)));
   let g = new Cells(floor);
   for (const a of plan.areas) {
     if (a.kind !== 'yard') continue;

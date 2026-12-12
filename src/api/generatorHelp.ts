@@ -72,6 +72,14 @@ const GEN_FIELDS: HelpArg[] = [
     'Horde: the survival style: entries all round (arena), hold the middle with a fallback (laststand), many close entries (barricade), entries opening in later waves (stages), a boss entry (boss).',
     "'auto'",
   ),
+  opt(
+    'structure',
+    "'auto' | 'building' | 'town' | 'city'",
+    "What the map is built as: 'building' (one building of `floors` floors joined by stairs, its rooms after the place: a hospital, an office), 'town' (separate buildings among streets, alleys and yards, some with floors above) or 'city' (blocks of buildings of 2 to `floors` floors between crossing streets with sidewalks; Large or Huge). It sets the setting. Floors above are built on campaign and co-op maps.",
+    "'auto' (as the setting decides)",
+  ),
+  opt('floors', 'number', "With structure: a Single building's floors (1 to 5); a Town's or City's tallest building's (2 to 5).", '3 (City: 5)'),
+  opt('buildings', "'few' | 'some' | 'many'", "With structure 'town' or 'city': how much of the ground is built on.", "'some'"),
 ];
 /** CKGEN (checkpoint spec Blocks 5-6): the checkpoint behavior, for the calls that add campaign or co-op maps. */
 const RESPAWN_OPT = opt(

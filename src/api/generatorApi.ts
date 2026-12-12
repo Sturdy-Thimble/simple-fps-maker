@@ -35,6 +35,7 @@ import { CHECKPOINT_DENSITIES, isDensity } from '../project/checkpointgen/densit
 import { ENEMY_DENSITIES, isEnemyDensity } from '../project/generator/rules';
 import { isRespawnChoice, withRespawn, type RespawnChoice } from '../project/checkpointgen/respawn';
 import { POWER_DURATIONS, isDuration } from '../project/powers';
+import { DENSITY_IDS, STRUCTURE_IDS, isStructure } from '../project/generator/structure';
 
 /** What each option means, in plain words (sfm.generator.options().explain). */
 export const OPTION_HELP: Record<keyof GenOptions, string> = {
@@ -70,6 +71,10 @@ export const OPTION_HELP: Record<keyof GenOptions, string> = {
   route:
     "Campaign and co-op: 'straightforward' (the default: one clear main way, few keys, each near the way on), 'exploring' (more side rooms, still clear) or 'complex' (more keys, loops and backtracking).",
   breadcrumbs: 'Campaign and co-op: a trail of small health vials along the way on (off unless true). The rest of the map stays the same.',
+  structure:
+    "What the map is built as: 'building' (one building of `floors` floors, 1 to 5, joined by stairs), 'town' (separate buildings among streets, alleys and yards, some with floors above) or 'city' (blocks of buildings of 2 to `floors` floors between crossing streets with sidewalks; Large or Huge). It sets the setting. Floors above are built on campaign and co-op maps. Left out or 'auto': the map is made exactly as before.",
+  floors: "With structure: a Single building's floors (1 to 5, default 3); a Town's or City's tallest building's (2 to 5; default 3 and 5).",
+  buildings: "With structure 'town' or 'city': how much is built on: 'few' (more squares and yards), 'some' (the default) or 'many'.",
   notes:
     'False: no notes or documents to read on the map (gameplay only; add your own story afterwards). Left out or true: the map is made exactly as before.',
   checkpoints:
@@ -125,6 +130,13 @@ const options = (raw: unknown, call: string): Partial<GenOptions> => {
     } else if (isDuration(d)) o = { ...o, powerups: d };
     else bad(`${call}: powerups ${shown(pw)} is not one: ${POWER_DURATIONS.join(', ')} (or false for off).`, "Use powerups: '30' (or '15', '60', 'round', 'game').");
   }
+  // STRUCT: Single building / Town / City, its floors and how built up.
+  if (o.structure !== undefined && o.structure !== 'auto' && !isStructure(o.structure))
+    bad(`${call}: structure ${shown(o.structure)} is not one: ${STRUCTURE_IDS.join(', ')} or 'auto'.`, "Use structure: 'building' (or 'town', 'city').");
+  if (o.floors !== undefined && !(typeof o.floors === 'number' && Number.isInteger(o.floors) && o.floors >= 1 && o.floors <= 5))
+    bad(`${call}: floors ${shown(o.floors)} is not a whole number from 1 to 5.`, 'Use floors: 3.');
+  if (o.buildings !== undefined && !(DENSITY_IDS as readonly unknown[]).includes(o.buildings))
+    bad(`${call}: buildings ${shown(o.buildings)} is not one: ${DENSITY_IDS.join(', ')}.`, "Use buildings: 'some' (or 'few', 'many').");
   // DENS: the enemy density.
   if (o.enemyDensity !== undefined && !isEnemyDensity(o.enemyDensity))
     bad(`${call}: enemyDensity ${shown(o.enemyDensity)} is not one: ${ENEMY_DENSITIES.join(', ')}.`, "Use enemyDensity: 'normal' (or 'sparse', 'increased', 'heavy').");
