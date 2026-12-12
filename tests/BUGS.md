@@ -1287,4 +1287,4 @@ Owner: "enemies are also able to shoot through floor" (generated multi-floor map
 | id | sev | bug | status | test |
 | --- | --- | --- | --- | --- |
 | INT-1 | LOW | Pre-existing stale test (found by the game-mode and floors agents, confirmed by the coordinator): weapons.spec counted 27 cards on the Objects tab; the owner's Ammo pack (5dcc7f6, 2026-12-11) made it 28 and the count was never updated | fixed: the count is 28 and the test now also checks the ammo pack card is the one that joined (not weakened: one more assertion) | weapons.spec.ts (4 passed) |
-| INT-2 | note | Timing failures under load, not bugs: with three agents' suites running, generator-project, weapons-dist, story.test, storeys.test and hands-branding timed out once; each passed when rerun alone (47 + 1 + 3 tests) | open (environment) | |
+| INT-2 | note | Timing failures under load, not bugs: with three agents' suites running, generator-project, weapons-dist, story.test, storeys.test, ob-fxb5 and hands-branding timed out once; each passed when rerun alone (47 + 1 + 6 + 3 tests) | open (environment) | |
