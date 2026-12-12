@@ -21,7 +21,7 @@
  */
 import { decorationProps } from '../../assets/builtin';
 import type { Rng } from '../../music/rng';
-import { placeThing } from '../ops';
+import { placeThing, wallSides } from '../ops';
 import { bodyReaches, furnishRoom, getRoomPreset, solidRadius } from '../presets';
 import { OPEN, type Floor, type Thing } from '../types';
 import type { Built } from './geometry';
@@ -273,6 +273,44 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
       placed += keep.length;
       left -= keep.length;
     });
+    // A floor sign where the stairs come up (Part 11, readability: the player knows where they are): "FLOOR 3" over
+    // what the floor is, on a wall beside the first landing, never on a cell that holds something.
+    const landing = here.find((p) => p.flight?.length && p.keep.length) ?? here.find((p) => p.keep.length);
+    if (landing && left > 0) {
+      const taken = thingAt(f);
+      // (Never on stairs or a landing: every flight and kept cell of this floor's parts and the floor above's.)
+      const off = new Set<number>(i.parts.filter((p) => p.floor === k || p.floor === k + 1).flatMap((p) => [...(p.flight ?? []), ...p.keep]));
+      const near = new Set<number>();
+      for (const n of landing.keep) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) near.add(n + dy * W + dx);
+      const spot = [...near]
+        .filter(
+          (n) =>
+            n >= 0 &&
+            n < f.cells.length &&
+            !taken.has(n) &&
+            !off.has(n) &&
+            f.cells[n].kind === 'floor' &&
+            f.cells[n].floor !== OPEN &&
+            f.cells[n].stairs === undefined,
+        )
+        .map((n) => ({ n, sides: wallSides(f, { x: n % W, y: Math.floor(n / W) }) }))
+        .find((s) => s.sides.length);
+      if (spot) {
+        const text = `FLOOR ${k + 1}
+${role.name.toUpperCase()}`;
+        const nf = placeThing(f, 'sign', { x: spot.n % W, y: Math.floor(spot.n / W) }, spot.sides[0], undefined, {
+          template: 'floor',
+          text,
+          icon: 'none',
+          size: 'medium',
+        });
+        if (nf.things.length > f.things.length) {
+          f = nf;
+          placed++;
+          left--;
+        }
+      }
+    }
     // One story detail for the floor, from its place: in a room, off its ways, on a free cell.
     const scene = placeKindById(i.placeId)?.scene ?? [];
     if (scene.length && left > 0 && here.length) {

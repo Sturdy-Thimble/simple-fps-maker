@@ -159,6 +159,9 @@ describe('BLD: the three judged buildings (and an industrial one)', () => {
       ups.forEach((f, n) => {
         const k = n + 1;
         expect(f.things.filter((t) => t.type.startsWith('enemy_')).length, `${f.name}: a fight`).toBeGreaterThanOrEqual(1);
+        // A floor sign where the stairs come up: its number and what it is.
+        const sign = f.things.find((t) => t.type === 'sign' && t.props.template === 'floor');
+        expect(String(sign?.props.text ?? ''), `${f.name}: a floor sign`).toMatch(new RegExp(`^FLOOR ${k + 1}\\n\\S`));
         const furniture = f.things.filter((t) => t.type === 'decoration');
         expect(furniture.length, `${f.name}: furnished`).toBeGreaterThanOrEqual(3);
         // Purposeful, not piled up: at most one piece for every 4 walkable cells of the floor.
