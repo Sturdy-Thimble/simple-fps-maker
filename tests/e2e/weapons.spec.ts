@@ -54,10 +54,11 @@ test('places weapons and pickups on the map from the library', async ({ page }) 
   things = await page.evaluate(() => window.sfm.things());
   expect(things.filter((t) => t.type !== 'player_start')).toHaveLength(1);
 
-  // Objects tab: health and armor (5), 8 ammo boxes, the max ammo box, a battery, 3 keys, switch, button, exit, checkpoint, barrel, teleporter and its destination, 2 wall stations; drag the health pack onto the room.
-  // (27 since the Checkpoint object joined the tab in cccfd17, on purpose.)
+  // Objects tab: health and armor (5), 8 ammo boxes, the max ammo box, the ammo pack, a battery, 3 keys, switch, button, exit, checkpoint, barrel, teleporter and its destination, 2 wall stations; drag the health pack onto the room.
+  // (27 since the Checkpoint object joined the tab in cccfd17; 28 since the owner's Ammo pack joined it in 5dcc7f6, both on purpose.)
   await openTab(page, 'objects');
-  await expect(page.getByTestId('thing-grid-objects').locator('.thing-card')).toHaveCount(27);
+  await expect(page.getByTestId('thing-grid-objects').locator('.thing-card')).toHaveCount(28);
+  await expect(page.getByTestId('thing-grid-objects').getByTestId('thing-ammo_pack')).toBeVisible();
   await expect(page.getByTestId('thing-checkpoint')).toBeVisible();
   const box = (await page.getByTestId('map-canvas').boundingBox())!;
   const at = await cellPoint(page, 24, 21);
