@@ -11,10 +11,10 @@
  * chunk of reverb, so `renderTrackAsync` can give the page time to breathe.
  */
 import { compose } from './composer';
-import { master, pingPong, Reverb } from './effects';
+import { biquadInPlace, highPass, lowPass, masterGen, pingPong, Reverb } from './effects';
 import { hashString, mixSeed } from './rng';
 import { DRUM_PAN, INSTRUMENTS, Voice } from './synth';
-import type { MusicLayer, MusicRecipe, MusicTrack, Score } from './types';
+import type { InstrumentId, MusicLayer, MusicRecipe, MusicTrack, NoteEvent, PartRole, Score, ScorePart } from './types';
 
 export interface RenderOptions {
   /** 22050, 32000 or 44100 (default). Anything from 8000 to 96000 works. */
@@ -23,8 +23,17 @@ export interface RenderOptions {
   layer?: MusicLayer;
 }
 
-/** Loudness (RMS dBFS) of each layer: base is quieter, combat louder. */
-const LAYER_DB = [-17.5, -16.5, -15.5];
+/**
+ * Loudness of each layer, integrated LUFS (ITU-R BS.1770, K-weighted): base is quieter, combat louder.
+ * AU (owner, 2026-12-12: "needs to automatically be quieter"): it was RMS −17.5, −16.5, −15.5 dBFS, which put tunes
+ * between −18 and −12.5 LUFS (a bright tune up to 5.6 dB louder to the ear than a dark one at the same RMS). Now every
+ * tune of a layer is the same loudness to the ear: about 2.3 dB quieter on average, up to 5.5 dB for the brightest.
+ */
+export const LAYER_LUFS = [-18, -17, -16];
+/** AU: stingers' loudness, LUFS (they were RMS −16 dBFS: −16.7 to −8.5 LUFS). */
+export const STINGER_LUFS = -17;
+/** AU: the limiter's ceiling (−0.9 dBFS; the master's last safety clip is at 0.95). */
+export const PEAK_CEILING = 0.9;
 const LAYER_LEVEL: Record<Exclude<MusicLayer, 'full'>, 0 | 1 | 2> = { base: 0, tension: 1, combat: 2 };
 
 export function pickRate(sr: number | undefined): number {
@@ -36,7 +45,7 @@ export function* renderGen(recipe: MusicRecipe, opts: RenderOptions = {}): Gener
   const score = compose(recipe);
   const layer = opts.layer ?? 'full';
   const level = layer === 'full' ? score.fullLevel : (LAYER_LEVEL[layer] ?? score.fullLevel);
-  return yield* renderScoreGen(score, { sampleRate: pickRate(opts.sampleRate), level, loop: true, targetDb: LAYER_DB[level] });
+  return yield* renderScoreGen(score, { sampleRate: pickRate(opts.sampleRate), level, loop: true, targetDb: LAYER_LUFS[level] });
 }
 
 export interface ScoreRenderOptions {
@@ -44,7 +53,7 @@ export interface ScoreRenderOptions {
   /** Layer to play (0, 1, 2), or -1 for every part. */
   level: number;
   loop: boolean;
-  /** Loudness target, RMS dBFS. */
+  /** Loudness target, integrated LUFS (AU: RMS dBFS before). */
   targetDb: number;
   /** Length in seconds (default: the score's length). */
   seconds?: number;
@@ -52,6 +61,8 @@ export interface ScoreRenderOptions {
   fadeOut?: number;
   /** A seed mixed into every note's noise. */
   seed?: number;
+  /** AU: measuring (tests): each part's bus, as it goes into the mix, and the gain it goes in at. */
+  onPart?: (part: Score['parts'][number], L: Float32Array, R: Float32Array, gain: number) => void;
 }
 
 export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<void, MusicTrack, void> {
@@ -77,10 +88,12 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
     if (!inst || part.notes.length === 0) continue;
     const kit = part.inst.startsWith('kit-');
     const partSeed = mixSeed(hashString(part.id), o.seed ?? 0);
+    // AU: a bright synth line written high plays an octave lower (the composed notes are unchanged).
+    const shift = registerShift(part);
     pL.fill(0);
     pR.fill(0);
     for (let i = 0; i < part.notes.length; i++) {
-      const ev = part.notes[i];
+      const ev: NoteEvent = shift ? { ...part.notes[i], p: part.notes[i].p + shift } : part.notes[i];
       let start = Math.round(ev.t * spb);
       if (o.loop) start = ((start % n) + n) % n;
       else if (start >= n || start < 0) continue;
@@ -112,22 +125,31 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
       yield;
     }
     // MX drive: the part pushed into saturation (more for the rhythm section and leads), before it is set to its level.
-    if (score.drive !== undefined && score.drive > 0) saturate(pL, pR, n, 1 + score.drive * (HARD_ROLES.has(part.role) ? 2.5 : 1));
+    if (score.drive !== undefined && score.drive > 0) {
+      saturate(pL, pR, n, 1 + score.drive * (HARD_ROLES.has(part.role) ? 2.5 : 1));
+      // AU: the saturation's new harmonics rolled off like a speaker would, so drive is warm and dense, not fizzy.
+      const lp = lowPass(sr, 7500 - 2500 * score.drive);
+      biquadInPlace(pL, n, lp, sr, o.loop);
+      biquadInPlace(pR, n, lp, sr, o.loop);
+    }
     // Set the part to its level: `gain` is how loud it should be while it plays,
-    // relative to the other parts, whatever instrument it uses.
+    // relative to the other parts, whatever instrument it uses; AU: times its place in the mix (ROLE_TRIM).
     const loud = activeLoudness(pL, pR, n, sr);
     if (loud < 1e-7) continue;
-    const g = (PART_REF * part.gain) / loud;
+    const g = (PART_REF * part.gain * (ROLE_TRIM[part.role] ?? 1)) / loud;
     const gDly = score.delay ? part.dly : 0;
     if (gDly > 0) usesDelay = true;
+    o.onPart?.(part, pL, pR, g);
     mixPart(pL, pR, L, R, rev, dly, n, g, part.rev, gDly);
     yield;
   }
 
   if (score.delay && usesDelay) {
+    sendEq(dly, n, sr, o.loop);
     pingPong(dly, L, R, rev, n, sr, (score.delay.beats * 60) / score.bpm, score.delay.feedback, score.delay.mix, o.loop);
     yield;
   }
+  sendEq(rev, n, sr, o.loop);
   const rv = new Reverb(n, sr, score.reverb.size, score.reverb.rt60, score.reverb.damp, score.reverb.mix, o.loop);
   const CHUNK = 16384;
   for (let i = 0; i < rv.total; i += CHUNK) {
@@ -136,7 +158,7 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
   }
   // MX drive: the whole mix glued by a gentler saturation too (a louder, denser sound at the same level).
   if (score.drive !== undefined && score.drive > 0) saturate(L, R, n, 1 + 0.6 * score.drive);
-  master(L, R, n, sr, o.targetDb, 0.93, o.loop, rev, dly);
+  yield* masterGen(L, R, n, sr, { targetLufs: o.targetDb, ceiling: PEAK_CEILING, loop: o.loop }, rev, dly);
   if (!o.loop) {
     // A one-shot: fade in over 2 ms and out at the end.
     const fi = Math.min(n, Math.round(0.002 * sr));
@@ -156,6 +178,52 @@ export function* renderScoreGen(score: Score, o: ScoreRenderOptions): Generator<
 
 /** A part's loudness (RMS) when 0 … 1 says how loud it should be relative to the others. */
 const PART_REF = 0.1;
+
+/**
+ * AU (owner, 2026-12-12: "better overall mixing"): each kind of part's place in the mix, on top of the genre's own
+ * balance. The foundation (drums, bass, pads, drones) as written; the rhythm parts a little under; the melody, the
+ * arpeggios and the effects under them, so the tune is there without poking out.
+ */
+export const ROLE_TRIM: Partial<Record<PartRole, number>> = { pulse: 0.95, perc: 0.9, arp: 0.84, melody: 0.86, lead: 0.84, fx: 0.8 };
+
+/**
+ * AU: synth voices that turn shrill when they play high (saws, pulses, a trance pluck, FM blips). The softer pluck
+ * (arp-pluck) and the lead guitar keep their register: their filters follow the note, and a solo belongs up there.
+ */
+const BRIGHT_SYNTHS = new Set<InstrumentId>(['lead-square', 'chip-pulse', 'arp-square', 'lead-saw', 'supersaw', 'pluck-trance', 'arp-fm']);
+/** AU: above this average note (MIDI, E5 ≈ 659 Hz) such a line plays an octave lower. */
+export const BRIGHT_CEILING = 76;
+/**
+ * AU: a bell, whose partials ring far above the note, above C6 (1047 Hz): in the tunes bells sit lower (an average of
+ * 82.6 at most), so this moves only the highest chimes (the item stinger's, at the root + 31).
+ */
+export const BELL_CEILING = 84;
+
+/**
+ * AU: how far a part is moved at render time: −12 for a bright synth line whose average note (weighted by length) is
+ * above BRIGHT_CEILING (a bell: BELL_CEILING), else 0. The whole line moves, so its shape and harmony stay as composed.
+ */
+export function registerShift(part: Pick<ScorePart, 'inst' | 'role' | 'notes'>): number {
+  const ceiling = BRIGHT_SYNTHS.has(part.inst) ? BRIGHT_CEILING : part.inst === 'bell' ? BELL_CEILING : 0;
+  if (!ceiling || part.role === 'bass' || part.notes.length === 0) return 0;
+  let w = 0;
+  let s = 0;
+  for (const ev of part.notes) {
+    const d = Math.max(0.05, ev.d);
+    w += d;
+    s += ev.p * d;
+  }
+  return s / w > ceiling ? -12 : 0;
+}
+
+/**
+ * AU: the reverb and echo sends cleaned as a mix engineer would: no lows (below about 200 Hz they only muddy the bass)
+ * and no hiss (above about 6 kHz), so the space is heard without washing the mix out.
+ */
+function sendEq(buf: Float32Array, n: number, sr: number, loop: boolean): void {
+  biquadInPlace(buf, n, highPass(sr, 200), sr, loop);
+  biquadInPlace(buf, n, lowPass(sr, 6000), sr, loop);
+}
 
 /** MX drive: parts pushed hardest. */
 const HARD_ROLES = new Set<string>(['drums', 'perc', 'bass', 'pulse', 'lead']);

@@ -289,6 +289,16 @@ function put(key: string, value: string | null): void {
 
 const clamp01 = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : d);
 
+/**
+ * AU (owner, 2026-12-12: "music … needs to automatically be quieter"): the music volume a player starts with, under
+ * the sound effects (1). Measured as the game plays them, the music at 1 was louder than most effects (a calm layer
+ * about −23 LUFS against −25 for a pistol, −25 for an enemy's shout, −32 for being hurt); at 0.6, with the quieter
+ * tunes, it sits about 7 dB lower. A volume the player set is kept as they set it.
+ */
+export const DEFAULT_MUSIC_VOLUME = 0.6;
+/** The sound effects' starting volume. */
+export const DEFAULT_SFX_VOLUME = 1;
+
 function read(): PlayerPrefs {
   const p = get(LS.preset);
   const t = get(LS.touch);
@@ -357,8 +367,8 @@ function read(): PlayerPrefs {
     scheme: get(LS.scheme) === 'alternative' ? 'alternative' : 'standard',
     music: get(LS.music) !== 'off',
     touch: t === 'on' ? true : t === 'off' ? false : null,
-    volMusic: clamp01(vol.music, 1),
-    volSfx: clamp01(vol.sfx, 1),
+    volMusic: clamp01(vol.music, DEFAULT_MUSIC_VOLUME),
+    volSfx: clamp01(vol.sfx, DEFAULT_SFX_VOLUME),
     volVoice: clamp01(vol.voice, 1),
     volMaster: clamp01(vol.master, 1),
     volAmbience: clamp01(vol.ambience, 1),

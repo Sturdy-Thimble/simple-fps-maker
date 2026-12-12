@@ -24,6 +24,8 @@ import {
   type NoteEvent,
   type Score,
 } from './index';
+import { integratedLufs } from './measure';
+import { LAYER_LUFS } from './render';
 import { GENRE_DEFS } from './styles';
 import { DRUM, INSTRUMENTS, Voice } from './synth';
 
@@ -216,11 +218,14 @@ describe('the new styles', () => {
   it('loop cleanly in every layer at the library loudness, the full layer louder than the calm one', () => {
     for (const g of NEW) {
       const r = rec(g, 3, { bars: 8 });
-      const stats = (['base', 'tension', 'combat'] as const).map((layer) => analyse(renderTrack(r, { sampleRate: 11025, layer })));
-      for (const a of stats) {
+      const tracks = (['base', 'tension', 'combat'] as const).map((layer) => renderTrack(r, { sampleRate: 11025, layer }));
+      const stats = tracks.map((t) => analyse(t));
+      for (const [i, a] of stats.entries()) {
         expect(a.bad, g).toBe(false);
-        expect(a.rmsDb, g).toBeGreaterThan(-19);
-        expect(a.rmsDb, g).toBeLessThan(-13);
+        // AU (2026-12-12): set to the ear (LUFS) now, quieter; the RMS window moved down with it (it was −19 to −13 dBFS).
+        expect(Math.abs(integratedLufs(tracks[i].left, tracks[i].right, 11025) - LAYER_LUFS[i]), g).toBeLessThan(0.5);
+        expect(a.rmsDb, g).toBeGreaterThan(-24);
+        expect(a.rmsDb, g).toBeLessThan(-15);
         expect(a.peak, g).toBeLessThanOrEqual(0.95);
         expect(a.loopJump, g).toBeLessThan(5);
         expect(Math.abs(a.dc), g).toBeLessThan(0.01);

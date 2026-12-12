@@ -80,6 +80,13 @@ async function watchBlobs(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The made tune's level in play at the player's starting music volume: the game's 0.42 times the starting volume.
+ * AU (owner, 2026-12-12: "music … needs to automatically be quieter"): the starting music volume is 0.6 now
+ * (DEFAULT_MUSIC_VOLUME in src/player/prefs.ts; it was 1, so this was 0.42). A volume the player set is kept.
+ */
+const FULL_MUSIC = 0.42 * 0.6;
+
 const liveBlobs = (page: Page) => page.evaluate(() => window.__blobs.made.filter((b) => !window.__blobs.revoked.includes(b.url)).length);
 
 /** Watch the music: the volumes asked of the made tune's gains, and every looping source started and stopped. */
@@ -764,7 +771,7 @@ test.describe('music', () => {
       return window.__musicTargets.slice();
     });
     expect(after.audio.musicLayer).toBe(0);
-    expect(Math.max(...targets)).toBeCloseTo(0.42, 2);
+    expect(Math.max(...targets)).toBeCloseTo(FULL_MUSIC, 2);
   });
 
   test('a "change the music" event at the start wins over the map music, and only one music plays', async ({ page }) => {
@@ -841,10 +848,12 @@ test.describe('music', () => {
     expect(st.finished).toBe(true);
     expect(st.audio.stings).toContain('victory');
     const dipped = await page.evaluate(() => window.__musicTargets.slice());
-    expect(dipped.some((v) => Math.abs(v - 0.42 * 0.3) < 0.005)).toBe(true);
-    expect(dipped.some((v) => Math.abs(v - 0.42) < 0.005)).toBe(false);
+    expect(dipped.some((v) => Math.abs(v - FULL_MUSIC * 0.3) < 0.005)).toBe(true);
+    expect(dipped.some((v) => Math.abs(v - FULL_MUSIC) < 0.005)).toBe(false);
     await expect(page.getByTestId('play-done')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => Math.round(Math.max(0, ...window.__musicTargets.slice(-3)) * 100) / 100), { timeout: 20_000 }).toBe(0.42);
+    await expect
+      .poll(() => page.evaluate(() => Math.round(Math.max(0, ...window.__musicTargets.slice(-3)) * 1000) / 1000), { timeout: 20_000 })
+      .toBe(Math.round(FULL_MUSIC * 1000) / 1000);
   });
 });
 

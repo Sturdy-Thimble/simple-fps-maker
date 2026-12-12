@@ -8,6 +8,8 @@
  * before they process the start, so the join sounds like any other moment.
  */
 
+import { powerSpectrum, spectralShape } from './measure';
+
 const TAU = Math.PI * 2;
 
 /**
@@ -334,15 +336,18 @@ export function limit(L: Float32Array, R: Float32Array, n: number, sr: number, c
     }
   }
   // Smooth it: average over the w samples before, so the gain glides down in time.
+  // AU: before a one-shot's start the need is b[0], not 1 (no reduction): a hit on the very first samples (a stinger's
+  // opening drum) went past the ceiling into the safety clip (16 clipped samples in the chiptune death stinger).
+  const pre = loop ? 1 : b[0];
   let sum = 0;
   for (let k = 0; k < w; k++) {
     const j = -k;
-    sum += j >= 0 ? b[j] : loop ? b[n + j] : 1;
+    sum += j >= 0 ? b[j] : loop ? b[n + j] : pre;
   }
   for (let i = 0; i < n; i++) {
     a[i] = sum / w;
     const out = i - w + 1;
-    sum -= out >= 0 ? b[out] : loop ? b[n + out] : 1;
+    sum -= out >= 0 ? b[out] : loop ? b[n + out] : pre;
     sum += i + 1 < n ? b[i + 1] : loop ? b[(i + 1) % n] : 1;
   }
   // Release: the gain climbs back slowly.
@@ -356,36 +361,262 @@ export function limit(L: Float32Array, R: Float32Array, n: number, sr: number, c
   }
 }
 
+// ---------------------------------------------------------------------------
+// AU (owner, 2026-12-12: "music is super screechy and annoying … needs better overall mixing"): the master bus keeps
+// the low end in the middle, takes back treble a mix has too much of, and sets every track to the same loudness as
+// people hear it (K-weighted LUFS) rather than the same RMS, so a bright tune is no longer louder than a dark one.
+
+/** Second-order filter coefficients (normalised, a0 = 1). */
+export interface Biquad {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+/** RBJ high shelf: `gainDb` above about `f0` Hz, slope `S` (1: the steepest without a bump). */
+export function highShelf(sr: number, f0: number, gainDb: number, S = 0.8): Biquad {
+  const A = Math.pow(10, gainDb / 40);
+  const w = (TAU * Math.min(f0, sr * 0.45)) / sr;
+  const cw = Math.cos(w);
+  const alpha = (Math.sin(w) / 2) * Math.sqrt((A + 1 / A) * (1 / S - 1) + 2);
+  const sa = 2 * Math.sqrt(A) * alpha;
+  const a0 = A + 1 - (A - 1) * cw + sa;
+  return {
+    b0: (A * (A + 1 + (A - 1) * cw + sa)) / a0,
+    b1: (-2 * A * (A - 1 + (A + 1) * cw)) / a0,
+    b2: (A * (A + 1 + (A - 1) * cw - sa)) / a0,
+    a1: (2 * (A - 1 - (A + 1) * cw)) / a0,
+    a2: (A + 1 - (A - 1) * cw - sa) / a0,
+  };
+}
+
+/** Butterworth-style low-pass (Q 0.707) at `f0` Hz. */
+export function lowPass(sr: number, f0: number, q = Math.SQRT1_2): Biquad {
+  const w = (TAU * Math.min(f0, sr * 0.45)) / sr;
+  const cw = Math.cos(w);
+  const alpha = Math.sin(w) / (2 * q);
+  const a0 = 1 + alpha;
+  return { b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1: (-2 * cw) / a0, a2: (1 - alpha) / a0 };
+}
+
+/** Butterworth-style high-pass (Q 0.707) at `f0` Hz. */
+export function highPass(sr: number, f0: number, q = Math.SQRT1_2): Biquad {
+  const w = (TAU * Math.min(f0, sr * 0.45)) / sr;
+  const cw = Math.cos(w);
+  const alpha = Math.sin(w) / (2 * q);
+  const a0 = 1 + alpha;
+  return { b0: (1 + cw) / 2 / a0, b1: -(1 + cw) / a0, b2: (1 + cw) / 2 / a0, a1: (-2 * cw) / a0, a2: (1 - alpha) / a0 };
+}
+
 /**
- * The master bus: remove DC, compress gently, set the loudness to `targetDb`
- * (RMS, dBFS), then limit peaks to `ceiling`.
+ * Run a biquad over a buffer in place. Looping: the filter is first run over the end of the track (its state only),
+ * so the start continues from the end like any other sample.
  */
-export function master(
+export function biquadInPlace(buf: Float32Array, n: number, f: Biquad, sr: number, loop: boolean): void {
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  const { b0, b1, b2, a1, a2 } = f;
+  if (loop)
+    for (let i = Math.max(0, n - Math.round(sr)); i < n; i++) {
+      const x = buf[i];
+      const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1;
+      x1 = x;
+      y2 = y1;
+      y1 = y;
+    }
+  for (let i = 0; i < n; i++) {
+    const x = buf[i];
+    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    buf[i] = y;
+  }
+}
+
+/**
+ * The low end in the middle: the side signal (L − R) loses what is below about `fc` Hz (12 dB an octave), so the
+ * bass, the kick and the pads' sub sit centred and solid; the stereo width above is untouched.
+ */
+export function monoLows(L: Float32Array, R: Float32Array, n: number, sr: number, fc: number, loop: boolean, scratch: Float32Array): void {
+  const S = scratch;
+  for (let i = 0; i < n; i++) S[i] = 0.5 * (L[i] - R[i]);
+  const hp = highPass(sr, fc, 0.6);
+  biquadInPlace(S, n, hp, sr, loop);
+  for (let i = 0; i < n; i++) {
+    const m = 0.5 * (L[i] + R[i]);
+    L[i] = m + S[i];
+    R[i] = m - S[i];
+  }
+}
+
+/**
+ * How much of a mix's energy is above 3 kHz and above 6 kHz (0 … 1), measured as the tests measure it
+ * (src/music/measure.ts: Hann-windowed FFTs of the mono sum). A track over 20 s takes every fourth window to keep it
+ * quick (within 0.2 % of the full count, measured on the library); a short one, a stinger, every window.
+ */
+export function trebleShares(L: Float32Array, R: Float32Array, n: number, sr: number): { hi3k: number; hi6k: number } {
+  const hop = n > 20 * sr ? 4096 : 1024;
+  const s = spectralShape(powerSpectrum(L.subarray(0, n), R.subarray(0, n), 2048, hop), sr, 2048);
+  return { hi3k: s.hi3k, hi6k: s.hi6k };
+}
+
+/** The shelf gain (dB, ≤ 0) that brings a band's energy share `s` to `target`, at most `max` dB; 0 when it is there. */
+function shelfCut(s: number, target: number, max: number): number {
+  if (s <= target * 1.05 || s >= 1) return 0;
+  return Math.max(-max, 10 * Math.log10((target * (1 - s)) / (s * (1 - target))));
+}
+
+/** The two stages of the ITU-R BS.1770 K-weighting filter at sample rate `sr` (designed as libebur128 does). */
+export function kWeighting(sr: number): [Biquad, Biquad] {
+  let K = Math.tan((Math.PI * 1681.974450955533) / sr);
+  let Q = 0.7071752369554196;
+  const Vh = Math.pow(10, 3.999843853973347 / 20);
+  const Vb = Math.pow(Vh, 0.4996667741545416);
+  let a0 = 1 + K / Q + K * K;
+  const shelf: Biquad = {
+    b0: (Vh + (Vb * K) / Q + K * K) / a0,
+    b1: (2 * (K * K - Vh)) / a0,
+    b2: (Vh - (Vb * K) / Q + K * K) / a0,
+    a1: (2 * (K * K - 1)) / a0,
+    a2: (1 - K / Q + K * K) / a0,
+  };
+  K = Math.tan((Math.PI * 38.13547087602444) / sr);
+  Q = 0.5003270373238773;
+  a0 = 1 + K / Q + K * K;
+  const hp: Biquad = { b0: 1, b1: -2, b2: 1, a1: (2 * (K * K - 1)) / a0, a2: (1 - K / Q + K * K) / a0 };
+  return [shelf, hp];
+}
+
+const lufsOf = (meanSquare: number) => -0.691 + 10 * Math.log10(Math.max(1e-12, meanSquare));
+
+/**
+ * Integrated loudness, LUFS (ITU-R BS.1770-4: K-weighted, 400 ms blocks overlapping by 75 %, gated at −70 LUFS and
+ * 10 LU under the ungated level). `scratch` must hold n samples. A loop is measured round its join (the filters warm up
+ * on its end).
+ */
+export function loudnessLufs(L: Float32Array, R: Float32Array, n: number, sr: number, loop: boolean, scratch: Float32Array): number {
+  const [shelf, hp] = kWeighting(sr);
+  // 100 ms steps, four to a block (the block must be a whole number of steps, whatever the rate).
+  const hop = Math.max(1, Math.round(0.1 * sr));
+  const block = 4 * hop;
+  const nb = n < block ? 1 : Math.floor((n - block) / hop) + 1;
+  const sums = new Float64Array(nb);
+  for (const ch of [L, R]) {
+    scratch.set(ch.subarray(0, n));
+    biquadInPlace(scratch, n, shelf, sr, loop);
+    biquadInPlace(scratch, n, hp, sr, loop);
+    // Running sum of squares, read off per block.
+    let acc = 0;
+    let at = 0;
+    const cum = new Float64Array(Math.ceil(n / hop) + 2);
+    let ci = 0;
+    for (let i = 0; i < n; i++) {
+      if (i === at) {
+        cum[ci++] = acc;
+        at += hop;
+      }
+      acc += scratch[i] * scratch[i];
+    }
+    cum[ci] = acc;
+    if (n < block) sums[0] += acc / Math.max(1, n);
+    else for (let b = 0; b < nb; b++) sums[b] += (cum[b + 4] - cum[b]) / block;
+  }
+  let k = 0;
+  let tot = 0;
+  for (let b = 0; b < nb; b++)
+    if (lufsOf(sums[b]) > -70) {
+      tot += sums[b];
+      k++;
+    }
+  if (k === 0) return -70;
+  const rel = lufsOf(tot / k) - 10;
+  let k2 = 0;
+  let tot2 = 0;
+  for (let b = 0; b < nb; b++)
+    if (lufsOf(sums[b]) > rel) {
+      tot2 += sums[b];
+      k2++;
+    }
+  return k2 ? lufsOf(tot2 / k2) : lufsOf(tot / k);
+}
+
+/** AU: the master's tonal balance: a mix with more than this share of its energy above 3 kHz is shelved down to it. */
+export const TREBLE_TARGET = 0.05;
+/** The most the treble shelf takes away, dB. */
+export const TREBLE_MAX_CUT = 7;
+/** AU: and above 6 kHz (hats, crackle, fizz), with a second shelf there. */
+export const AIR_TARGET = 0.025;
+export const AIR_MAX_CUT = 6;
+
+export interface MasterOptions {
+  /** Integrated loudness to set, LUFS. */
+  targetLufs: number;
+  /** Peak ceiling for the limiter (linear). */
+  ceiling: number;
+  loop: boolean;
+}
+
+/**
+ * The master bus: remove DC; keep the lows centred; shelve away treble beyond TREBLE_TARGET (and AIR_TARGET above
+ * 6 kHz); compress gently; set the loudness to `targetLufs` (K-weighted, so a bright mix and a dark one sound equally
+ * loud); then limit peaks to `ceiling`. `a`, `b` are scratch arrays at least n long.
+ */
+export function master(L: Float32Array, R: Float32Array, n: number, sr: number, o: MasterOptions, a: Float32Array, b: Float32Array): void {
+  const steps = masterGen(L, R, n, sr, o, a, b);
+  while (!steps.next().done);
+}
+
+/** The master bus in steps, so a long track made in the background does not hold up the game (see renderScoreGen). */
+export function* masterGen(
   L: Float32Array,
   R: Float32Array,
   n: number,
   sr: number,
-  targetDb: number,
-  ceiling: number,
-  loop: boolean,
+  o: MasterOptions,
   a: Float32Array,
   b: Float32Array,
-): void {
+): Generator<void, void, void> {
+  const { loop, ceiling } = o;
   dcBlock(L, n, sr, loop);
   dcBlock(R, n, sr, loop);
   const before = rmsOf(L, R, n);
   if (before < 1e-7) return;
-  compress(L, R, n, sr, toDb(before) + 4, 2.2, loop);
-  for (let pass = 0; pass < 3; pass++) {
-    const rms = rmsOf(L, R, n);
-    const diff = targetDb - toDb(rms);
-    if (pass > 0 && Math.abs(diff) < 0.4) break;
+  monoLows(L, R, n, sr, 140, loop, a);
+  yield;
+  // Too much treble: gentle high shelves take the excess back (never a boost, so dark tunes stay as they are): one
+  // from 2.6 kHz toward TREBLE_TARGET, then one from 6 kHz toward AIR_TARGET. Measured again after each (a shelf
+  // takes only part of what is just above 3 kHz, so a bell-bright mix takes a few rounds).
+  if (sr >= 16000) {
+    for (let pass = 0; pass < 6; pass++) {
+      const s = trebleShares(L, R, n, sr);
+      const c3 = shelfCut(s.hi3k, TREBLE_TARGET, TREBLE_MAX_CUT);
+      const c6 = shelfCut(s.hi6k, AIR_TARGET, AIR_MAX_CUT);
+      const f = c3 <= -0.3 ? highShelf(sr, 2600, c3, 0.7) : c6 <= -0.3 ? highShelf(sr, 6000, c6, 0.7) : null;
+      if (!f) break;
+      biquadInPlace(L, n, f, sr, loop);
+      biquadInPlace(R, n, f, sr, loop);
+      yield;
+    }
+  }
+  compress(L, R, n, sr, toDb(rmsOf(L, R, n)) + 4, 2.2, loop);
+  yield;
+  for (let pass = 0; pass < 4; pass++) {
+    const diff = o.targetLufs - loudnessLufs(L, R, n, sr, loop, a);
+    if (pass > 0 && Math.abs(diff) < 0.25) break;
     const g = fromDb(pass === 0 ? diff : Math.min(diff, 4));
     for (let i = 0; i < n; i++) {
       L[i] *= g;
       R[i] *= g;
     }
     limit(L, R, n, sr, ceiling, loop, a, b);
+    yield;
   }
   // Safety: never past ±0.95.
   for (let i = 0; i < n; i++) {

@@ -4,6 +4,13 @@
  * composed and composed with VARY; every old style in every mood (three seeds, two energies, with and without VARY);
  * six rendered layers and every stinger, sample for sample. A recipe without the new fields must make the same music.
  * If a change to how old tunes sound is ever wanted on purpose, say so and take new hashes; never to make this pass.
+ *
+ * AU (owner, 2026-12-12: "music is super screechy and annoying. needs to automatically be quieter and use less annoying
+ * synths"; "needs better overall mixing"): wanted on purpose. The six rendered layers and the seven stingers were
+ * re-taken after that work (gentler patches, quieter cymbals, bright lines an octave lower at render time, the reverb
+ * and echo sends cleaned, the master set to LUFS with a treble shelf and centred lows, the limiter's one-shot start
+ * fixed). Only rendering changed: every composition hash above and below (the notes, the 40 tunes, every old style in
+ * every mood, with and without VARY) is the one taken at 86f9fed, unchanged.
  */
 import { describe, expect, it } from 'vitest';
 import { cleanRecipe, compose, MOODS, MUSIC_LIBRARY, renderStinger, renderTrack, STINGERS, type GenreId, type MusicRecipe } from './index';
@@ -139,19 +146,21 @@ const BEFORE: Record<string, string> = {
   'genre:fantasy': 'ca4e7edd',
   'genre:survival': 'dda4f894',
   'genre:menu': '6704d21d',
-  'render:r1:base': '65f9fe9e',
-  'render:r1:tension': 'd705fcf4',
-  'render:r1:combat': 'd84a35e9',
-  'render:r2:base': 'ecb785e6',
-  'render:r2:tension': 'ce0b7129',
-  'render:r2:combat': 'e4e18d63',
-  'stinger:victory': '7f576028',
-  'stinger:death': '7d9900bf',
-  'stinger:secret': 'b639c12f',
-  'stinger:item': '633d419a',
-  'stinger:boss': '6411524d',
-  'stinger:level-start': 'aadf7435',
-  'stinger:danger': '7792cbb2',
+  // AU (2026-12-12): re-taken after the new mix (see the note at the top). At 86f9fed they were 65f9fe9e, d705fcf4,
+  // d84a35e9, ecb785e6, ce0b7129, e4e18d63 and 7f576028, 7d9900bf, b639c12f, 633d419a, 6411524d, aadf7435, 7792cbb2.
+  'render:r1:base': '5d933f5a',
+  'render:r1:tension': '836b2a2e',
+  'render:r1:combat': '5e250fa1',
+  'render:r2:base': '4a40adff',
+  'render:r2:tension': '26878cf1',
+  'render:r2:combat': '6f57c660',
+  'stinger:victory': '85efb299',
+  'stinger:death': 'a72fc0c7',
+  'stinger:secret': 'b68baeb',
+  'stinger:item': '91f28184',
+  'stinger:boss': '380deb1e',
+  'stinger:level-start': '45c4883b',
+  'stinger:danger': 'a9f7c8bd',
 };
 
 const OLD_GENRES: GenreId[] = ['horror', 'industrial', 'action', 'military', 'scifi', 'retro', 'fantasy', 'survival', 'menu'];

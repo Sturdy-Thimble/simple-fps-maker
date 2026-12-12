@@ -505,7 +505,8 @@ const strings: Instrument = {
         const det = (k - 1) * 9 + side * 4;
         addOsc(v.a, n, sr, SAW, f * cents(det), 0.4, rand(seed, k + c * 3), { vib: 0.11, vibRate: 5 + rand(seed, k + 10 + c) * 1.2, vibDelay: 0.2 });
       }
-      svf(v.a, out, n, sr, LP, 0.7, { f: Math.min(5200, 1300 + f * 3) * (0.6 + 0.6 * ev.v), env: stacc ? 1 : 0.3, envT: 0.15 });
+      // AU: the bow's brightness follows the note less steeply and stops lower (no wiry top on high lines).
+      svf(v.a, out, n, sr, LP, 0.7, { f: Math.min(4000, 1100 + f * 2.4) * (0.6 + 0.6 * ev.v), env: stacc ? 1 : 0.3, envT: 0.15 });
       onePoleHp(out, n, sr, 90);
       applyEnv(out, v.env, n, amp);
     }
@@ -652,8 +653,10 @@ const keys: Instrument = {
     const f = midiToFreq(ev.p);
     zero(v.L, n);
     addFm(v.L, n, sr, f, 1, 0.5, 0.6 + 1.4 * ev.v, 0.12, 0.5);
-    if (f * 14 < sr * 0.45) addFm(v.L, n, sr, f * 14, 1, 0.05 * ev.v, 0.3, 0, 0.02);
+    // AU: the tine's ping (14x the note) softer, and the top rounded off.
+    if (f * 14 < sr * 0.45) addFm(v.L, n, sr, f * 14, 1, 0.035 * ev.v, 0.3, 0, 0.02);
     addOsc(v.L, n, sr, SINE, f * cents((rand(seed, 2) - 0.5) * 6), 0.18, 0);
+    onePole(v.L, n, sr, 6500);
     const decay = 1.4 * Math.pow(261.6 / f, 0.35);
     adsr(v.env, n, gate, sr, 0.003, decay, 0, 0.3);
     applyEnv(v.L, v.env, n, 0.85 * (0.35 + 0.65 * ev.v));
@@ -666,9 +669,13 @@ const bell: Instrument = {
   render(v, ev, gate, n, sr) {
     const f = midiToFreq(ev.p);
     zero(v.L, n);
-    addFm(v.L, n, sr, f, 3.5, 0.45, 1.6 + 2.4 * ev.v, 0.25, 0.9);
-    if (f * 2.76 < sr * 0.45) addFm(v.L, n, sr, f * 2.76, 1, 0.12, 0.6, 0, 0.3);
-    adsr(v.env, n, gate, sr, 0.002, 2.2 * Math.pow(523 / f, 0.3), 0, 1.2);
+    // AU: high bells were piercing (strong partials at 3.5x a high note). The FM index and the upper partial now
+    // fall with pitch above C5, as a real bell's do, and a gentle low-pass rounds the strike.
+    const hk = Math.min(1, Math.pow(523 / f, 0.7));
+    addFm(v.L, n, sr, f, 3.5, 0.45, (0.8 + 1.4 * ev.v) * hk, 0.2 * hk, 0.6);
+    if (f * 2.76 < sr * 0.45) addFm(v.L, n, sr, f * 2.76, 1, 0.12 * hk, 0.6, 0, 0.3);
+    onePole(v.L, n, sr, 5500);
+    adsr(v.env, n, gate, sr, 0.003, 2.2 * Math.pow(523 / f, 0.3), 0, 1.2);
     applyEnv(v.L, v.env, n, 0.8 * (0.35 + 0.65 * ev.v));
   },
 };
@@ -681,8 +688,11 @@ const musicBox: Instrument = {
     const f = midiToFreq(ev.p);
     zero(v.L, n);
     addOsc(v.L, n, sr, SINE, f, 0.5, 0);
-    if (f * 5.4 < sr * 0.45) addFm(v.L, n, sr, f * 5.4, 1, 0.1, 0.8, 0, 0.05);
+    // AU: the tine's ping is quieter on high notes (it was a needle at 5.4x the note).
+    const hk = Math.min(1, Math.pow(700 / f, 0.8));
+    if (f * 5.4 < sr * 0.45) addFm(v.L, n, sr, f * 5.4, 1, 0.1 * hk, 0.8, 0, 0.05);
     if (f * 2 < sr * 0.45) addOsc(v.L, n, sr, SINE, f * 2.01, 0.12, 0.3);
+    onePole(v.L, n, sr, 6000);
     adsr(v.env, n, gate, sr, 0.001, 0.9 * Math.pow(800 / f, 0.3), 0, 0.8);
     applyEnv(v.L, v.env, n, 0.9 * (0.35 + 0.65 * ev.v));
   },
@@ -742,12 +752,14 @@ const brass: Instrument = {
     for (let c = 0; c < 2; c++) {
       const out = c === 0 ? v.L : v.R;
       zero(out, n);
-      addFmRise(out, n, sr, f * cents((c ? 1 : -1) * 5), 0.5, 0.3, 1.2 + 2.6 * ev.v, 0.05 + rand(seed, c) * 0.02, gate, {
+      // AU: a little less FM brightness and a darker bell (the horn's edge without the rasp).
+      addFmRise(out, n, sr, f * cents((c ? 1 : -1) * 5), 0.5, 0.3, 1.1 + 2.1 * ev.v, 0.05 + rand(seed, c) * 0.02, gate, {
         vib: 0.08,
         vibRate: 5.3 + c * 0.4,
         vibDelay: 0.35,
       });
-      onePole(out, n, sr, 3600);
+      v.a.set(out.subarray(0, n));
+      svf(v.a, out, n, sr, LP, 0.7, { f: Math.min(4200, 1600 + f * 3) });
       applyEnv(out, v.env, n, amp);
     }
   },
@@ -763,9 +775,12 @@ const leadSaw: Instrument = {
     addOsc(v.a, n, sr, SAW, f * cents(-6), 0.4, rand(seed, 1), pm);
     addOsc(v.a, n, sr, SAW, f * cents(6), 0.4, rand(seed, 2), pm);
     addOsc(v.a, n, sr, PULSE, f * 0.5, 0.15, 0, pm, 0.5);
-    svf(v.a, v.L, n, sr, LP, 1.4, { f: 900 + f * 1.5, env: 1.8 * ev.v, envT: 0.18 });
+    // AU: the saw lead was the main screech (a resonant filter opening almost two octaves above a high note). Now a
+    // warm low-pass that follows the note less, opens about an octave, and a darker tone after the soft drive.
+    svf(v.a, v.L, n, sr, LP, 0.9, { f: Math.min(3600, 900 + f * 1.5), env: 1.1 * ev.v, envT: 0.16 });
     drive(v.L, n, 1.6, 0.8);
-    adsr(v.env, n, gate, sr, 0.006, 0.3, 0.8, 0.14);
+    onePole(v.L, n, sr, 5000);
+    adsr(v.env, n, gate, sr, 0.01, 0.3, 0.8, 0.14);
     applyEnv(v.L, v.env, n, 0.55 * (0.4 + 0.6 * ev.v));
   },
 };
@@ -775,10 +790,12 @@ const leadSquare: Instrument = {
   length: held(0.06),
   render(v, ev, gate, n, sr) {
     const f = midiToFreq(ev.p);
-    zero(v.L, n);
-    addOsc(v.L, n, sr, PULSE, f, 0.4, 0, { vib: 0.22, vibRate: 6.2, vibDelay: 0.18 }, ev.a === 2 ? 0.5 : 0.25);
-    onePole(v.L, n, sr, 7000);
-    adsr(v.env, n, gate, sr, 0.002, 0.15, 0.7, 0.06);
+    zero(v.a, n);
+    addOsc(v.a, n, sr, PULSE, f, 0.4, 0, { vib: 0.16, vibRate: 6, vibDelay: 0.2 }, ev.a === 2 ? 0.5 : 0.25);
+    // AU: a soft pulse. It was raw up to 7 kHz; now a gentle low-pass that opens a little on the attack and less on
+    // high notes, so the chip character stays without the whistle.
+    svf(v.a, v.L, n, sr, LP, 0.55, { f: Math.min(5000, 2000 + 2.6 * f), env: 0.5, envT: 0.06 });
+    adsr(v.env, n, gate, sr, 0.005, 0.15, 0.7, 0.06);
     applyEnv(v.L, v.env, n, 0.5 * (0.4 + 0.6 * ev.v));
   },
 };
@@ -804,9 +821,9 @@ const guitar: Instrument = {
     onePoleHp(v.L, n, sr, 110);
     drive(v.L, n, muted ? 7 : 9);
     v.a.set(v.L.subarray(0, n));
-    svf(v.a, v.L, n, sr, LP, 1.1, { f: 3300 });
-    // A little presence bump, like a speaker cabinet.
-    svf(v.a, v.L, n, sr, BP, 2, { f: 1800 }, true, 0.25);
+    svf(v.a, v.L, n, sr, LP, 1, { f: 3000 });
+    // A little presence bump, like a speaker cabinet (AU: a touch less, it added to the fizz).
+    svf(v.a, v.L, n, sr, BP, 2, { f: 1800 }, true, 0.2);
     if (muted) adsr(v.env, n, gate, sr, 0.002, 0.09, 0.15, 0.04);
     else adsr(v.env, n, gate, sr, 0.003, 0.9, 0.75, 0.15);
     applyEnv(v.L, v.env, n, 0.32 * (0.5 + 0.5 * ev.v));
@@ -824,7 +841,9 @@ const guitarLead: Instrument = {
     addOsc(v.a, n, sr, PULSE, f * cents(4), 0.25, rand(seed, 2), pm, 0.4);
     svf(v.a, v.L, n, sr, LP, 0.8, { f: 2400 });
     drive(v.L, n, 5);
-    onePole(v.L, n, sr, 3200);
+    // AU: a speaker-like two-pole roll-off after the drive (one pole let the distortion's fizz through).
+    v.a.set(v.L.subarray(0, n));
+    svf(v.a, v.L, n, sr, LP, 0.7, { f: 3000 });
     adsr(v.env, n, gate, sr, 0.004, 1.2, 0.8, 0.18);
     applyEnv(v.L, v.env, n, 0.38 * (0.5 + 0.5 * ev.v));
   },
@@ -920,7 +939,8 @@ const arpPluck: Instrument = {
     zero(v.a, n);
     addOsc(v.a, n, sr, SAW, f, 0.45, rand(seed, 1));
     addOsc(v.a, n, sr, SAW, f * cents(9), 0.3, rand(seed, 2));
-    svf(v.a, v.L, n, sr, LP, 2.2, { f: 350 + f * 0.5, env: 3.2 * (0.5 + 0.5 * ev.v), envT: 0.08 });
+    // AU: less resonance and a shorter sweep (the old one zapped up past 5 kHz on every note).
+    svf(v.a, v.L, n, sr, LP, 1.4, { f: 350 + f * 0.5, env: 2.6 * (0.5 + 0.5 * ev.v), envT: 0.08 });
     adsr(v.env, n, gate, sr, 0.002, 0.25, 0.0, 0.06);
     applyEnv(v.L, v.env, n, 0.7 * (0.4 + 0.6 * ev.v));
   },
@@ -931,10 +951,11 @@ const arpSquare: Instrument = {
   length: ringing(0.8, 0.04),
   render(v, ev, gate, n, sr) {
     const f = midiToFreq(ev.p);
-    zero(v.L, n);
-    addOsc(v.L, n, sr, PULSE, f, 0.35, 0, undefined, ev.a === 2 ? 0.5 : 0.125);
-    onePole(v.L, n, sr, 6000);
-    adsr(v.env, n, gate, sr, 0.001, 0.12, 0.3, 0.04);
+    zero(v.a, n);
+    // AU: a 25 % pulse (the 12.5 % one is the thinnest, most nasal chip tone) through a soft low-pass.
+    addOsc(v.a, n, sr, PULSE, f, 0.35, 0, undefined, ev.a === 2 ? 0.5 : 0.25);
+    svf(v.a, v.L, n, sr, LP, 0.55, { f: Math.min(5500, 2200 + 3 * f), env: 0.5, envT: 0.04 });
+    adsr(v.env, n, gate, sr, 0.002, 0.12, 0.3, 0.04);
     applyEnv(v.L, v.env, n, 0.5 * (0.4 + 0.6 * ev.v));
   },
 };
@@ -999,7 +1020,8 @@ const supersaw: Instrument = {
         const det = SUPER_DETUNE[k] * 24 * (k % 2 ? side : -side);
         addOsc(v.a, n, sr, SAW, f * cents(det), k === 3 ? 0.34 : 0.22, rand(seed, k + c * 7));
       }
-      svf(v.a, out, n, sr, LP, 0.8, { f: Math.min(9000, 2200 + f * 4) * (0.6 + 0.5 * ev.v), env: stab ? 1.2 : 0.4, envT: 0.12 });
+      // AU: the supersaw opened to 9 kHz (a wall of fizz); now a warmer low-pass that follows the note less.
+      svf(v.a, out, n, sr, LP, 0.75, { f: Math.min(4800, 1500 + f * 2.6) * (0.65 + 0.4 * ev.v), env: stab ? 1 : 0.3, envT: 0.12 });
       onePoleHp(out, n, sr, 120);
       applyEnv(out, v.env, n, amp);
     }
@@ -1012,13 +1034,14 @@ const pluckTrance: Instrument = {
   length: ringing(1, 0.08),
   render(v, ev, gate, n, sr, seed) {
     const f = midiToFreq(ev.p);
-    adsr(v.env, n, gate, sr, 0.001, 0.22, 0, 0.08);
+    adsr(v.env, n, gate, sr, 0.002, 0.22, 0, 0.08);
     for (let c = 0; c < 2; c++) {
       const out = c === 0 ? v.L : v.R;
       zero(v.a, n);
       addOsc(v.a, n, sr, SAW, f * cents(c ? 11 : -11), 0.4, rand(seed, c));
       addOsc(v.a, n, sr, SAW, f * cents(c ? -4 : 4), 0.3, rand(seed, c + 2));
-      svf(v.a, out, n, sr, LP, 3, { f: 300 + f * 0.6, env: 4 * (0.5 + 0.5 * ev.v), envT: 0.07 });
+      // AU: less resonance and a sweep of three octaves, not four (it whistled at the top of the sweep).
+      svf(v.a, out, n, sr, LP, 1.6, { f: 280 + f * 0.5, env: 3 * (0.5 + 0.5 * ev.v), envT: 0.07 });
       applyEnv(out, v.env, n, 0.6 * (0.4 + 0.6 * ev.v));
     }
   },
@@ -1069,7 +1092,8 @@ const bassAcid: Instrument = {
     const accent = ev.a === 2;
     zero(v.a, n);
     addOsc(v.a, n, sr, SAW, f, 0.5, 0);
-    svf(v.a, v.L, n, sr, LP, accent ? 7 : 5, { f: 180 + f * 0.8, env: accent ? 4.6 : 3.2, envT: accent ? 0.12 : 0.08 });
+    // AU: still a squelch, with less of the resonant scream (Q 7 and 5 before).
+    svf(v.a, v.L, n, sr, LP, accent ? 5 : 3.6, { f: 180 + f * 0.8, env: accent ? 4.6 : 3.2, envT: accent ? 0.12 : 0.08 });
     drive(v.L, n, 1.8, 0.85);
     adsr(v.env, n, gate, sr, 0.002, 0.3, 0.65, 0.04);
     applyEnv(v.L, v.env, n, (accent ? 0.75 : 0.55) * (0.4 + 0.6 * ev.v));
@@ -1101,12 +1125,16 @@ const chipPulse: Instrument = {
   render(v, ev, gate, n, sr, seed) {
     const f = midiToFreq(ev.p);
     zero(v.L, n);
+    // AU: the held part of the note is a 25 % pulse (the 12.5 % one, the most nasal, only for the first moment), and
+    // the pulse goes through a soft low-pass that opens less on high notes: chip-like, not piercing.
     const d1 = ev.a === 2 ? 0.5 : DUTIES[Math.floor(rand(seed, 1) * 2)];
-    const d2 = ev.a === 2 ? 0.5 : d1 === 0.125 ? 0.25 : 0.125;
+    const d2 = ev.a === 2 ? 0.5 : 0.25;
     const m = Math.min(n, sec(0.045, sr));
-    const pm = { vib: 0.25, vibRate: 6, vibDelay: 0.25 };
-    addOsc(v.L, m, sr, PULSE, f, 0.4, 0, pm, d1);
-    if (n > m) addOsc(v.L.subarray(m), n - m, sr, PULSE, f, 0.4, (f * m) / sr, pm, d2);
+    const pm = { vib: 0.2, vibRate: 6, vibDelay: 0.25 };
+    zero(v.a, n);
+    addOsc(v.a, m, sr, PULSE, f, 0.4, 0, pm, d1);
+    if (n > m) addOsc(v.a.subarray(m), n - m, sr, PULSE, f, 0.4, (f * m) / sr, pm, d2);
+    svf(v.a, v.L, n, sr, LP, 0.55, { f: Math.min(6500, 2800 + 3 * f) });
     adsr(v.env, n, gate, sr, 0.001, 0.4, 0.6, 0.03);
     for (let i = 0; i < n; i++) v.env[i] = Math.ceil(v.env[i] * 15) / 15;
     // A last 4 ms fade so the step down to silence does not click.
@@ -1123,9 +1151,10 @@ const fmEpiano: Instrument = {
   render(v, ev, gate, n, sr) {
     const f = midiToFreq(ev.p);
     zero(v.L, n);
-    addFm(v.L, n, sr, f, 1, 0.5, 1 + 2.2 * ev.v, 0.25, 0.4);
-    if (f * 7 < sr * 0.45) addFm(v.L, n, sr, f * 7, 1, 0.07 * ev.v, 1.2, 0, 0.03);
-    onePole(v.L, n, sr, 7000);
+    // AU: a little less FM index and tine, and the console's low-pass lower (7 kHz before): bright, not glassy.
+    addFm(v.L, n, sr, f, 1, 0.5, 0.8 + 1.7 * ev.v, 0.25, 0.4);
+    if (f * 7 < sr * 0.45) addFm(v.L, n, sr, f * 7, 1, 0.045 * ev.v, 1.2, 0, 0.03);
+    onePole(v.L, n, sr, 5000);
     adsr(v.env, n, gate, sr, 0.002, 1.1 * Math.pow(261.6 / f, 0.3), 0.05, 0.25);
     applyEnv(v.L, v.env, n, 0.8 * (0.35 + 0.65 * ev.v));
     crush(v.L, n, 9);
@@ -1156,8 +1185,11 @@ const arpFm: Instrument = {
   render(v, ev, gate, n, sr) {
     const f = midiToFreq(ev.p);
     zero(v.L, n);
-    addFm(v.L, n, sr, f, 2, 0.5, 3 * (0.5 + 0.5 * ev.v), 0, 0.07);
-    adsr(v.env, n, gate, sr, 0.001, 0.2, 0, 0.05);
+    // AU: the blip's FM index was 3 on every note (odd harmonics far up); now lower, and less on high notes.
+    const hk = Math.min(1, Math.pow(440 / f, 0.5));
+    addFm(v.L, n, sr, f, 2, 0.5, 1.9 * (0.5 + 0.5 * ev.v) * hk, 0, 0.07);
+    onePole(v.L, n, sr, 5000);
+    adsr(v.env, n, gate, sr, 0.002, 0.2, 0, 0.05);
     applyEnv(v.L, v.env, n, 0.6 * (0.4 + 0.6 * ev.v));
   },
 };
@@ -1183,12 +1215,13 @@ const guitarMetal: Instrument = {
     svf(v.a, v.L, n, sr, LP, 0.9, muted ? { f: 330, env: 2.2, envT: 0.035 } : { f: 3200, env: 0.5, envT: 0.2 });
     onePoleHp(v.L, n, sr, 170);
     drive(v.L, n, muted ? 11 : 14);
-    onePole(v.L, n, sr, 6500);
+    onePole(v.L, n, sr, 5000);
     drive(v.L, n, 2.2);
     v.a.set(v.L.subarray(0, n));
-    svf(v.a, v.L, n, sr, LP, 1, { f: 4300 });
+    // AU: the cabinet rolls off lower and its presence peak is smaller: heavy, not fizzy.
+    svf(v.a, v.L, n, sr, LP, 1, { f: 3700 });
     svf(v.a, v.L, n, sr, BP, 1.2, { f: 650 }, true, -0.35);
-    svf(v.a, v.L, n, sr, BP, 2, { f: 2400 }, true, 0.3);
+    svf(v.a, v.L, n, sr, BP, 2, { f: 2400 }, true, 0.2);
     if (muted) adsr(v.env, n, gate, sr, 0.0015, 0.08, 0.12, 0.04);
     else adsr(v.env, n, gate, sr, 0.003, 1.1, 0.8, 0.18);
     applyEnv(v.L, v.env, n, 0.3 * (0.5 + 0.5 * ev.v));
@@ -1258,9 +1291,10 @@ const vinyl: Instrument = {
     for (let c = 0; c < 2; c++) {
       const out = c === 0 ? v.L : v.R;
       zero(v.a, n);
-      addNoise(v.a, n, 0.12, seed + c * 17);
+      // AU: a softer, lower hiss (it was a steady 3.5 kHz hiss under the whole tune).
+      addNoise(v.a, n, 0.07, seed + c * 17);
       zero(out, n);
-      svf(v.a, out, n, sr, BP, 0.8, { f: 3500 });
+      svf(v.a, out, n, sr, BP, 0.8, { f: 2800 });
       // Crackles: short clicks at random moments, about 9 a second.
       let s = (seed + c * 911) | 1;
       for (let i = 0; i < n; i++) {
@@ -1270,10 +1304,12 @@ const vinyl: Instrument = {
         if ((s >>> 0) / 4294967296 < 9 / sr) {
           const amp = (0.3 + 0.7 * rand(seed, i)) * (rand(seed, i + 1) < 0.5 ? -1 : 1);
           const len = Math.min(n - i, sec(0.0015, sr));
-          for (let j = 0; j < len; j++) out[i + j] += amp * (1 - j / len) * (j % 2 ? -0.6 : 1);
+          // AU: a soft tick (it alternated sign every sample: a buzz at the very top of the spectrum).
+          for (let j = 0; j < len; j++) out[i + j] += amp * (1 - j / len) * (1 - j / len);
         }
       }
       onePoleHp(out, n, sr, 300);
+      onePole(out, n, sr, 6000);
       applyEnv(out, v.env, n, 0.7 * ev.v);
     }
   },
@@ -1396,7 +1432,8 @@ function snare(v: Voice, n: number, sr: number, p: SnareP, vel: number, seed: nu
     e *= k;
   }
   onePoleHp(v.a, n, sr, p.hp);
-  onePole(v.a, n, sr, p.lp);
+  // AU: the snare's noise stops at 8 kHz at most (the kits' 9 to 12 kHz made it sizzle).
+  onePole(v.a, n, sr, Math.min(p.lp, 8000));
   for (let i = 0; i < n; i++) out[i] += v.a[i];
   fades(v.env, n, sr, 0.0005, 0.01);
   applyEnv(out, v.env, n, vel);
@@ -1425,6 +1462,8 @@ function metallic(v: Voice, n: number, sr: number, decay: number, hp: number, me
     }
   }
   svf(v.a, out, n, sr, HP, 0.8, { f: Math.min(hp, sr * 0.4) });
+  // AU: the very top rolled off (the naive square partials alias up there), so hats are a soft tick, not a hiss.
+  onePole(out, n, sr, 11000);
   const k = Math.exp(-1 / (decay * sr));
   let e = 1;
   for (let i = 0; i < n; i++) {
@@ -1503,13 +1542,13 @@ function shaker(v: Voice, n: number, sr: number, decay: number, vel: number, see
     if (i >= na) e *= k;
   }
   zero(out, n);
-  svf(v.a, out, n, sr, BP, 1.2, { f: Math.min(6500, sr * 0.38) });
+  svf(v.a, out, n, sr, BP, 1.2, { f: Math.min(5200, sr * 0.38) });
   fades(v.env, n, sr, 0.0005, 0.01);
-  applyEnv(out, v.env, n, vel * 1.2);
+  applyEnv(out, v.env, n, vel);
 }
 
 function tambourine(v: Voice, n: number, sr: number, vel: number, seed: number): void {
-  metallic(v, n, sr, 0.12, 5000, 0.8, vel * 0.8, seed);
+  metallic(v, n, sr, 0.12, 5000, 0.8, vel * 0.65, seed);
   // A second jingle a moment later.
   const off = sec(0.018, sr);
   for (let i = n - 1; i >= off; i--) v.L[i] += 0.5 * v.L[i - off];
@@ -1583,7 +1622,8 @@ const KITS: Record<KitName, KitDef> = {
     hatMetal: 0.3,
     tom: 1.1,
     crashT: 0.9,
-    crush: 6,
+    // AU: 8 bits (6 bits added a hiss to every decay).
+    crush: 8,
   },
   industrial: {
     kick: { f0: 150, f1: 44, pT: 0.04, aT: 0.3, click: 0.6, drive: 5, len: 0.6 },
@@ -1667,7 +1707,7 @@ const KITS: Record<KitName, KitDef> = {
   },
   // Metal: a short, very clicky kick so double-kick runs stay clear, a cracking snare.
   metal: {
-    kick: { f0: 190, f1: 60, pT: 0.016, aT: 0.13, click: 1, drive: 2.3, len: 0.32 },
+    kick: { f0: 190, f1: 60, pT: 0.016, aT: 0.13, click: 0.75, drive: 2.3, len: 0.32 },
     snare: { tone: 205, toneAmt: 0.5, toneT: 0.06, noiseAmt: 0.9, noiseT: 0.15, hp: 1300, lp: 10000, len: 0.42 },
     hatT: 0.04,
     hatHp: 7000,
@@ -1737,8 +1777,9 @@ function specialDrum(kit: KitDef, v: Voice, code: number, n: number, sr: number,
       lfsrNoise(out, n, sr, 11000, false, 0.8, seed);
       steppedDecay(out, n, sr, code === DRUM.rim ? 0.02 : 0.07, vel);
     } else if (code === DRUM.hat || code === DRUM.pedalHat || code === DRUM.openHat || code === DRUM.shaker || code === DRUM.tambourine) {
-      lfsrNoise(out, n, sr, 22000, true, 0.6, seed);
-      steppedDecay(out, n, sr, code === DRUM.openHat ? 0.11 : 0.022, vel * 0.8);
+      // AU: the noise channel clocked a little slower and quieter for hats (a softer tick than a full-band hiss).
+      lfsrNoise(out, n, sr, 16000, true, 0.6, seed);
+      steppedDecay(out, n, sr, code === DRUM.openHat ? 0.11 : 0.022, vel * 0.55);
     } else if (code === DRUM.crash || code === DRUM.ride) {
       lfsrNoise(out, n, sr, 16000, false, 0.6, seed);
       steppedDecay(out, n, sr, 0.25, vel * 0.7);
@@ -1761,7 +1802,7 @@ function specialDrum(kit: KitDef, v: Voice, code: number, n: number, sr: number,
       const rise = sec(0.004, sr);
       for (let i = 0; i < n; i++) {
         const gate = i < hold ? 1 : i < hold + cut ? 1 - (i - hold) / cut : 0;
-        v.L[i] = v.L[i] * gate + v.b[i] * gate * Math.min(1, i / rise) * 0.55 * vel;
+        v.L[i] = v.L[i] * gate + v.b[i] * gate * Math.min(1, i / rise) * 0.45 * vel;
       }
       fades(v.env, n, sr, 0.0005, 0.01);
       applyEnv(v.L, v.env, n, 1);
@@ -1858,18 +1899,20 @@ function drumKit(name: KitName): Instrument {
         case DRUM.clap:
           clap(v, n, sr, 0.12, vel, seed);
           break;
+        // AU: hats and cymbals sit under the kick and snare (they were the loudest thing above 6 kHz), and a crash
+        // rings about two thirds as long (its decay was 0.9 to 2.5 s per e-fold: a wash that sat on the mix).
         case DRUM.hat:
         case DRUM.pedalHat:
-          metallic(v, n, sr, kit.hatT, kit.hatHp, kit.hatMetal, vel * (ev.p === DRUM.pedalHat ? 0.6 : 0.8), seed);
+          metallic(v, n, sr, kit.hatT, kit.hatHp, kit.hatMetal, vel * (ev.p === DRUM.pedalHat ? 0.45 : 0.62), seed);
           break;
         case DRUM.openHat:
-          metallic(v, n, sr, 0.18, kit.hatHp, kit.hatMetal, vel * 0.7, seed);
+          metallic(v, n, sr, 0.18, kit.hatHp, kit.hatMetal, vel * 0.55, seed);
           break;
         case DRUM.crash:
-          metallic(v, n, sr, kit.crashT, 3500, 1, vel * 0.75, seed);
+          metallic(v, n, sr, kit.crashT * 0.65, 3800, 1, vel * 0.6, seed);
           break;
         case DRUM.ride:
-          metallic(v, n, sr, 0.45, 6000, 1.4, vel * 0.5, seed);
+          metallic(v, n, sr, 0.35, 6000, 1.4, vel * 0.42, seed);
           break;
         case DRUM.tomLow:
           tom(v, n, sr, 85 * kit.tom, 0.35, vel, seed);
@@ -1918,7 +1961,8 @@ const riser: Instrument = {
       zero(v.a, n);
       addNoise(v.a, n, 0.8, seed + c * 101);
       zero(out, n);
-      svf(v.a, out, n, sr, BP, 2.5, { f: 250, to: Math.min(7000, sr * 0.4), toT: T });
+      // AU: the sweep stops at 4.5 kHz with a wider band (it ended in a 7 kHz hiss).
+      svf(v.a, out, n, sr, BP, 1.8, { f: 250, to: Math.min(4500, sr * 0.4), toT: T });
       for (let i = 0; i < n; i++) {
         const x = Math.min(1, i / gate);
         out[i] *= x * x;
@@ -2036,7 +2080,8 @@ const resonator: Instrument = {
 export const INSTRUMENTS: Record<InstrumentId, Instrument> = {
   'pad-warm': pad({ wave: SAW, detune: 0.12, cutoff: 1300, q: 0.8, a: 0.8, r: 1.6, lfo: 0.09, level: 0.5 }),
   'pad-dark': pad({ wave: SAW, detune: 0.09, cutoff: 520, q: 1.2, a: 1.4, r: 2.2, lfo: 0.06, sub: 0.25, level: 0.62 }),
-  'pad-glass': pad({ wave: PULSE, pw: 0.3, detune: 0.1, cutoff: 2600, q: 0.9, a: 0.45, r: 1.8, lfo: 0.12, level: 0.4 }),
+  // AU: the glass pad's filter a little lower and softer (2600 Hz, Q 0.9 before).
+  'pad-glass': pad({ wave: PULSE, pw: 0.3, detune: 0.1, cutoff: 1900, q: 0.75, a: 0.45, r: 1.8, lfo: 0.12, level: 0.4 }),
   strings,
   choir,
   drone,

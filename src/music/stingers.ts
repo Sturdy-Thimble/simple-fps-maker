@@ -4,7 +4,7 @@
  * out and fade.
  */
 import { compose } from './composer';
-import { renderScoreGen, runSync, pickRate } from './render';
+import { renderScoreGen, runSync, pickRate, STINGER_LUFS } from './render';
 import { scaleTonality } from './theory';
 import { DRUM } from './synth';
 import type { GenreId, InstrumentId, MusicChoice, MusicRecipe, MusicTrack, NoteEvent, Score, ScorePart } from './types';
@@ -396,5 +396,5 @@ export function renderStinger(id: StingerId, recipe?: MusicRecipe, opts: { sampl
     delay: null,
     fullLevel: 2,
   };
-  return runSync(renderScoreGen(score, { sampleRate: pickRate(opts.sampleRate), level: -1, loop: false, targetDb: -16, seconds, fadeOut: 0.4 }));
+  return runSync(renderScoreGen(score, { sampleRate: pickRate(opts.sampleRate), level: -1, loop: false, targetDb: STINGER_LUFS, seconds, fadeOut: 0.4 }));
 }

@@ -14,6 +14,8 @@ import {
   type MusicRecipe,
   type MusicTrack,
 } from './index';
+import { integratedLufs } from './measure';
+import { LAYER_LUFS } from './render';
 
 // Rendering minutes of music is heavy: with every other test running at once it can take a while.
 vi.setConfig({ testTimeout: 60_000 });
@@ -134,10 +136,14 @@ describe('adaptive layers', () => {
 
 describe('mix quality', () => {
   it('sits in the loudness window with safe peaks and no DC', () => {
-    for (const layer of ['base', 'tension', 'combat'] as const) {
-      const a = expectHealthy(renderTrack(quick, { sampleRate: SR, layer }));
-      expect(a.rmsDb).toBeGreaterThan(-19);
-      expect(a.rmsDb).toBeLessThan(-13);
+    for (const [i, layer] of (['base', 'tension', 'combat'] as const).entries()) {
+      const t = renderTrack(quick, { sampleRate: SR, layer });
+      const a = expectHealthy(t);
+      // AU (2026-12-12): the loudness is set to the ear (LUFS) now, and quieter; the RMS window moved down with it (it
+      // was −19 to −13 dBFS).
+      expect(Math.abs(integratedLufs(t.left, t.right, SR) - LAYER_LUFS[i])).toBeLessThan(0.5);
+      expect(a.rmsDb).toBeGreaterThan(-24);
+      expect(a.rmsDb).toBeLessThan(-15);
     }
   });
 
