@@ -51,6 +51,23 @@ const RESEARCH: Identity = {
   top: { name: "Director's level", rooms: ['command', 'office', 'reactor'] },
 };
 
+const HOSPITAL: Identity = {
+  floors: [
+    { name: 'Wards', rooms: ['ward', 'clinic', 'bathroom', 'storage'] },
+    { name: 'Surgery', rooms: ['operating', 'clinic', 'storage'] },
+  ],
+  top: { name: 'Quarantine', rooms: ['quarantine', 'morgue', 'lab'] },
+};
+
+const INDUSTRIAL: Identity = {
+  floors: [
+    { name: 'Workshops', rooms: ['maintenance', 'storage', 'engine', 'locker_room'] },
+    { name: 'Plant floor', rooms: ['factory', 'generator', 'maintenance'] },
+    { name: 'Offices and stores', rooms: ['office', 'racked_store', 'storage'] },
+  ],
+  top: { name: 'Control room', rooms: ['control', 'generator', 'office'] },
+};
+
 /** Hand-made identities for the buildings people know (the rest come from their place's own rooms). */
 const IDENTITIES: Readonly<Record<string, Identity>> = {
   office_tower: {
@@ -72,13 +89,21 @@ const IDENTITIES: Readonly<Record<string, Identity>> = {
     floors: [{ name: 'Guest rooms', rooms: ['hotel_room', 'hotel_room', 'bathroom', 'storage'] }],
     top: { name: 'Suites and offices', rooms: ['hotel_room', 'office', 'server'] },
   },
-  hospital: {
+  hospital: HOSPITAL,
+  city_hospital: HOSPITAL,
+  dark_hospital: {
     floors: [
-      { name: 'Wards', rooms: ['ward', 'clinic', 'bathroom', 'storage'] },
-      { name: 'Surgery', rooms: ['operating', 'clinic', 'storage'] },
+      { name: 'Abandoned wards', rooms: ['abandoned_hospital', 'ward', 'bathroom', 'storage'] },
+      { name: 'Surgery', rooms: ['operating', 'morgue', 'abandoned_hospital'] },
     ],
-    top: { name: 'Quarantine', rooms: ['quarantine', 'morgue', 'lab'] },
+    top: { name: 'Isolation', rooms: ['quarantine', 'asylum', 'morgue'] },
   },
+  factory: INDUSTRIAL,
+  foundry: INDUSTRIAL,
+  power_plant: INDUSTRIAL,
+  chemical_plant: INDUSTRIAL,
+  refinery: INDUSTRIAL,
+  water_treatment: INDUSTRIAL,
   research_site: RESEARCH,
   research_station: RESEARCH,
   research_colony: RESEARCH,

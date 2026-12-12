@@ -75,6 +75,8 @@ const JUDGED = [
   { label: 'apartment complex, 3 floors', place: 'apartment_block', floors: 3, theme: 'urban', code: 'BLD-APT-3' },
   { label: 'office building, 5 floors', place: 'office_tower', floors: 5, theme: 'urban', code: 'BLD-OFF-5' },
   { label: 'research facility, 5 floors', place: 'research_site', floors: 5, theme: 'military', code: 'BLD-RES-5' },
+  // (The overhaul prompt's fourth for inspection: an industrial building of 4 floors.)
+  { label: 'industrial plant, 4 floors', place: 'factory', floors: 4, theme: 'industrial', code: 'BLD-IND-4' },
 ] as const;
 
 const made = new Map<string, GenResult>();
@@ -127,7 +129,7 @@ describe('SET: a Single building keeps a setting it can be made as', () => {
   );
 });
 
-describe('BLD: the three judged buildings', () => {
+describe('BLD: the three judged buildings (and an industrial one)', () => {
   test.each(JUDGED)(
     '$label: playable, every floor reached and left, its rooms joined room to room',
     (j) => {
@@ -205,7 +207,7 @@ describe('BLD: the three judged buildings', () => {
           .map((f) => f.name)
           .join('|'),
       );
-      expect(new Set(names).size).toBe(3);
+      expect(new Set(names).size).toBe(JUDGED.length);
       const j = JUDGED[0];
       const again = generateMap({
         structure: 'building',
