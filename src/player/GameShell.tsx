@@ -122,6 +122,26 @@ interface Saved extends Partial<Resume> {
 }
 
 const saveKey = (projectId: string) => `sfm.save.${projectId}`;
+// DF-1: the difficulty a player picked is kept for the game (not only inside a save, which ends with the game and
+// is read only when Continue is offered), so the title screen shows it again next time.
+const difficultyKey = (projectId: string) => `sfm.difficulty.${projectId}`;
+
+function readDifficultyPref(projectId: string): Difficulty | null {
+  try {
+    const v = localStorage.getItem(difficultyKey(projectId));
+    return DIFFICULTIES.includes(v as Difficulty) ? (v as Difficulty) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDifficultyPref(projectId: string, d: Difficulty): void {
+  try {
+    localStorage.setItem(difficultyKey(projectId), d);
+  } catch {
+    // Storage blocked or full: it lasts this session only.
+  }
+}
 
 /** What the saved game plays (targetKey), or null: with several campaigns, Continue goes on in the one it was saved in. */
 function savedTargetKey(projectId: string): string | null {
@@ -261,7 +281,16 @@ export function GameShell({
       }
     return { episode: 0, level: 0 };
   }, [plan, startLevel]);
-  const [difficulty, setDifficulty] = useState<Difficulty>(startDifficulty ?? plan.difficulty.default);
+  // DF-1: what the player picked last (exported games only: a playtest starts from the game's setting) is what the picker shows
+  // again; a game that fixes the difficulty ignores it.
+  const pickedBefore = useRef<Difficulty | null>(!inEditor && plan.difficulty.choose && !startDifficulty ? readDifficultyPref(project.id) : null);
+  const [difficulty, setDifficultyState] = useState<Difficulty>(startDifficulty ?? pickedBefore.current ?? plan.difficulty.default);
+  // `setDifficulty`: the player's own pick (a picker, the pause menu, Continue): kept for next time, and for Campaign Select.
+  const setDifficulty = (d: Difficulty) => {
+    setDifficultyState(d);
+    pickedBefore.current = d;
+    if (!inEditor) writeDifficultyPref(project.id, d);
+  };
   // CKRT (block 6): this playthrough's checkpoint behavior: the game's setting, or what the player switched to in the pause
   // menu (kept for Continue, never written to the project). A new game starts with the game's setting again.
   const gameRespawn: CheckpointRespawn = project.settings.checkpointRespawn === 'persistent' ? 'persistent' : 'normal';
@@ -565,7 +594,12 @@ export function GameShell({
         choices={choices}
         difficulty={difficulty}
         setDifficulty={setDifficulty}
-        onPick={(id) => id !== basePlan.campaign?.id && setDifficulty(pick(id).difficulty.default)}
+        onPick={(id) => {
+          if (id === basePlan.campaign?.id) return;
+          // A campaign has its own starting difficulty, but one the player has already picked stays.
+          const next = pick(id);
+          if (!(pickedBefore.current && next.difficulty.choose)) setDifficultyState(next.difficulty.default);
+        }}
         onStart={(episode) => newGame(episode)}
         onBack={() => setSteps([{ kind: 'title' }])}
       />
