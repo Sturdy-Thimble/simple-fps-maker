@@ -161,7 +161,8 @@ export function Segmented<T extends string | number>({
   ariaLabel,
 }: {
   value: T | null;
-  options: { value: T; label: ReactNode; tip?: string }[];
+  /** disabled: a choice that cannot be made just now (its tip says why). */
+  options: { value: T; label: ReactNode; tip?: string; disabled?: boolean }[];
   onChange: (v: T) => void;
   testId?: string;
   /** The choices' name for screen readers (a Field gives its label). */
@@ -177,6 +178,7 @@ export function Segmented<T extends string | number>({
           aria-checked={o.value === value}
           className={o.value === value ? 'on' : ''}
           data-tip={o.tip}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
         >
           {o.label}

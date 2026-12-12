@@ -32,6 +32,8 @@ import { pickMusic, type MusicPick } from './music';
 import { START_REPAIR, fairStartsOn } from './spawns';
 import { HORDE_PASS, hordeLayout, pickStyle } from './horde';
 import { buildStoreys, fitUnderStoreys, STOREY_SWITCH, storeyHint, storeyLevels, type StoreyPart } from './storeys';
+import { buildWings } from './wings';
+import { shapeBuilding } from './building';
 import { COVER_PASS, coverPass } from './versus';
 import { arenaSetup } from './arena/setup';
 import { gatherSupplies } from './arena/supplies';
@@ -52,7 +54,7 @@ import { characterVoice } from '../voices';
 import {
   BUILT_UP,
   DEFAULT_FLOORS,
-  STRUCTURE_SETTING,
+  structureSetting,
   cleanFloors,
   isDensity as isBuildingDensity,
   isStructure,
@@ -318,14 +320,15 @@ export function normalizeOptions(raw: Partial<GenOptions>): GenOptions {
   // mean route (an explicit route wins), and the floor plan is then left to the map.
   const spoken = (ROUTE_IDS as readonly string[]).includes(String(o.layout)) ? (String(o.layout) as RouteId) : null;
   const route: RouteId = ROUTE_IDS.includes(o.route as RouteId) ? (o.route as RouteId) : (spoken ?? 'straightforward');
-  // STRUCT: a structure sets the setting (and a city's size and layout); none: nothing here changes.
+  // STRUCT: a structure keeps the setting asked for when it can be made there (else, and on Random, its own), and sets
+  // a city's size and layout; none: nothing here changes.
   const structure = isStructure(o.structure) ? o.structure : undefined;
   const built = structure
     ? {
         structure,
         floors: cleanFloors(o.floors ?? DEFAULT_FLOORS[structure], structure),
         buildings: isBuildingDensity(o.buildings) ? o.buildings : ('some' as const),
-        setting: STRUCTURE_SETTING[structure],
+        setting: structureSetting(structure, o.setting),
         size: structureSize(structure, o.size),
         ...(structure === 'city' && (o.layout === 'auto' || !LAYOUT_IDS.includes(o.layout)) ? { layout: 'grid' as const } : {}),
       }
@@ -748,9 +751,9 @@ export function buildOnce(
   // VERT (owner spec 3 and 6): floors above some rooms of campaign and co-op maps, each checked with the game's own
   // space before anything is placed on it; one that fails is left out (storeys.ts). Its own random stream, so nothing
   // else on the map moves.
-  const storeyMade = arena
+  const storeyIn = arena
     ? null
-    : buildStoreys({
+    : {
         level,
         built: built0,
         plan,
@@ -760,7 +763,14 @@ export function buildOnce(
         setting,
         rng: srng.fork('storeys'),
         ...(structure ? { target: storeyTarget(structure, o.floors ?? DEFAULT_FLOORS[structure], o.buildings ?? 'some') } : {}),
-      });
+      };
+  // BLD (owner, 2026-12-12): a Single building's floors are whole floors, joined room to room, with one or two
+  // stairwells per wing (wings.ts); a building with no room for a stairwell is built as before.
+  const storeyMade = !storeyIn
+    ? null
+    : structure === 'building' && storeyIn.target
+      ? (buildWings(storeyIn, storeyIn.target) ?? buildStoreys(storeyIn))
+      : buildStoreys(storeyIn);
   const built1: Built =
     storeyMade && storeyMade.parts.length
       ? {
@@ -849,7 +859,34 @@ export function buildOnce(
   const env0 = environmentFor(theme, o, rng.fork('environment'));
   const env = tune ? { ...env0, fogDensity: Math.max(0, Math.min(100, env0.fogDensity + tune.fog)) } : env0;
   // VERT: the ground, then any floors above it (storeys.ts), bottom to top.
-  level = { ...level, floors: [floor, ...(placed.upper ?? built.upper ?? [])], environment: env, story: { ...level.story, events: placed.events } };
+  let uppers = placed.upper ?? built.upper ?? [];
+  // BLD (owner, 2026-12-12): a Single building's floors above get what they are for (building.ts): each floor a role
+  // from the building's identity, its rooms styled and furnished for it out of the frame-rate budget, a story detail,
+  // and the keys of a wing with floors above taken up them. A building of several floors is a bigger place, so its
+  // things budget grows with its floors (up to the next size's).
+  // (Towns and cities: their buildings' floors furnished and named the same way; their keys stay where they are.)
+  if (structure && uppers.length && built.storeys?.length) {
+    const base = placed.stats.budget ?? densityBudget(o.size, o.mode, o.enemyDensity);
+    const next = o.size === 'small' ? 'medium' : o.size === 'medium' ? 'large' : 'huge';
+    const budget = Math.max(base, Math.min(densityBudget(next, o.mode, o.enemyDensity), base + Math.round(RULES.sizes[o.size].props * 0.2 * uppers.length)));
+    const used = floor.things.length + uppers.reduce((s, f) => s + f.things.length, 0);
+    const shaped = shapeBuilding({
+      plan,
+      built,
+      ground: floor,
+      upper: uppers,
+      parts: built.storeys,
+      placeId: place?.id,
+      rng: rng.fork('building'),
+      budget: budget - used - 6,
+      straightforward: o.route === 'straightforward',
+      keys: structure === 'building',
+    });
+    floor = shaped.ground;
+    uppers = shaped.upper;
+    placed.stats.budget = budget;
+  }
+  level = { ...level, floors: [floor, ...uppers], environment: env, story: { ...level.story, events: placed.events } };
   // The map's own start weapons, when the theme's differ from the game's.
   const sameStart = loadout.length === ctx.startArms.length && loadout.every((w) => ctx.startArms.includes(w));
   if (!sameStart) level = { ...level, startWeapons: loadout as WeaponId[] };
@@ -1012,7 +1049,8 @@ export function buildOnce(
       size: o.size,
       seed: seedText,
       difficulty: o.difficulty,
-      budget: densityBudget(o.size, o.mode, o.enemyDensity),
+      // (BLD: a Single building's own, bigger budget when its floors were furnished.)
+      budget: placed.stats.budget ?? densityBudget(o.size, o.mode, o.enemyDensity),
       // (The areas of the ground, floors[0]: CKGEN reads the hint for floor 0 only.)
       hint: storeyHint(areaHint(built.owner, level.floors[0].width, plan.areas), level, plan, built.storeys ?? []),
     };

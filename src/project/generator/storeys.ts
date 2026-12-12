@@ -31,8 +31,11 @@ import type { SettingId } from './themes';
 import type { AreaHint } from '../checkpointgen/analyse';
 import type { StoreyTarget } from './structure';
 
-/** What a storey part is: a whole floor over a room, a mezzanine overlooking one, a roof, a bridge, a tower floor. */
-export type StoreyKind = 'upper' | 'gallery' | 'roof' | 'bridge' | 'tower';
+/**
+ * What a storey part is: a whole floor over a room, a mezzanine overlooking one, a roof, a bridge, a tower floor; or (wing,
+ * BLD) a floor over a room of a Single building reached through a doorway from the rest of its floor, not by its own stairs.
+ */
+export type StoreyKind = 'upper' | 'gallery' | 'roof' | 'bridge' | 'tower' | 'wing';
 
 /** One walkable part of a floor above the ground, for populate (DENS) and the summary. */
 export interface StoreyPart {
@@ -176,11 +179,12 @@ const BRIDGE_CHANCE: Record<SizeId, number> = { small: 0, medium: 0.3, large: 0.
 /** The longest bridge (cells between the two rooms' walls). */
 const MAX_BRIDGE = 10;
 /** Height of an upper floor's room (floor to ceiling, height steps). */
-const UPPER_ROOM = 8;
+export const UPPER_ROOM = 8;
 /** A gallery's room is this tall, and the room it overlooks at least this tall. */
 const GALLERY_ROOM = 10;
 
-interface Design {
+/** (Exported for wings.ts, the floors of a Single building.) */
+export interface Design {
   kind: 'upper' | 'gallery';
   /** The wall the stairs run along: 0 north, 1 south, 2 west, 3 east. */
   side: number;
@@ -195,14 +199,14 @@ interface Design {
 }
 
 /** A room's inside (without its walls). */
-interface Inside {
+export interface Inside {
   x0: number;
   y0: number;
   x1: number;
   y1: number;
 }
 
-const insideOf = (a: Area): Inside => ({ x0: a.rect.x + 1, y0: a.rect.y + 1, x1: a.rect.x + a.rect.w - 2, y1: a.rect.y + a.rect.h - 2 });
+export const insideOf = (a: Area): Inside => ({ x0: a.rect.x + 1, y0: a.rect.y + 1, x1: a.rect.x + a.rect.w - 2, y1: a.rect.y + a.rect.h - 2 });
 
 /** Cell (x, y) for along-axis position u and lane q (0 next to the wall) of a run along wall `side`. */
 function runCell(r: Inside, side: number, u: number, q: number): CellPos {
@@ -232,7 +236,8 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
   const { plan, built, rng } = i;
   const none: StoreyResult = { ground: built.floor, upper: [], parts: [], space: null, notes: [], lane: built.lane };
   const tr = i.trace;
-  if (!STOREY_SWITCH.on || (i.mode !== 'campaign' && i.mode !== 'coop') || plan.mirrored || i.complexity < 2) {
+  // (STRUCT: floors asked for are built at every complexity: Simple no longer quietly makes a one-floor building.)
+  if (!STOREY_SWITCH.on || (i.mode !== 'campaign' && i.mode !== 'coop') || plan.mirrored || (i.complexity < 2 && !i.target)) {
     tr?.push('not this map (switch, mode, mirrored or complexity)');
     return none;
   }
@@ -397,7 +402,7 @@ export function buildStoreys(i: StoreyInput): StoreyResult {
 }
 
 /** A floor level's name: the editor's own (floors[1] is "Floor 2"). */
-const floorName = (k: number) => `Floor ${k + 1}`;
+export const floorName = (k: number) => `Floor ${k + 1}`;
 
 /**
  * S1: how many floors a building gets, the ground counted (2 at least: it already has one above). The owner's mix for
@@ -429,7 +434,7 @@ function targetHeight(t: StoreyTarget, tallest: number, rng: Rng): number {
 }
 
 /** STRUCT: how roomy a room's inside is (its smaller side first: a stairwell needs both). */
-function roomy(a: Area): number {
+export function roomy(a: Area): number {
   const r = insideOf(a);
   const w = r.x1 - r.x0 + 1;
   const h = r.y1 - r.y0 + 1;
@@ -437,13 +442,13 @@ function roomy(a: Area): number {
 }
 
 /** A floor cell of area `id` on the ground (its first one), or -1. */
-function cellOfArea(built: Built, id: number, f: Floor): number {
+export function cellOfArea(built: Built, id: number, f: Floor): number {
   for (let k = 0; k < built.owner.length; k++) if (built.owner[k] === id && f.cells[k]?.kind === 'floor' && !f.cells[k].door) return k;
   return -1;
 }
 
 /** Where in room `a` a storey can go: up to four designs that fit, in the seed's order. */
-function designsFor(a: Area, ground: Floor, built: Built, rng: Rng, doors: Set<number> | null): Design[] {
+export function designsFor(a: Area, ground: Floor, built: Built, rng: Rng, doors: Set<number> | null): Design[] {
   const r = insideOf(a);
   const iw = r.x1 - r.x0 + 1;
   const ih = r.y1 - r.y0 + 1;
@@ -580,7 +585,7 @@ function runFits(r: Inside, side: number, foot: number, dir: 1 | -1, plain: (p: 
   return true;
 }
 
-interface Made {
+export interface Made {
   ground: Floor;
   upper: Floor;
   part: StoreyPart;
@@ -591,7 +596,7 @@ interface Made {
 }
 
 /** Build one storey over room `a` (on copies of the floors). Null when the stairs could not be built as planned. */
-function makeStorey(shell: Level, ground0: Floor, upper0: Floor, a: Area, d: Design, built: Built, rng: Rng): Made | null {
+export function makeStorey(shell: Level, ground0: Floor, upper0: Floor, a: Area, d: Design, built: Built, rng: Rng): Made | null {
   const r = insideOf(a);
   const W = ground0.width;
   const look = built.looks[a.id];
@@ -757,7 +762,7 @@ function blocks(t: { type: string; x: number; y: number; props: Record<string, u
   return r > 0 && cells.some((k) => bodyReaches(t.x, t.y, r, { x: k % W, y: Math.floor(k / W) }));
 }
 
-interface LevelMade {
+export interface LevelMade {
   /** The whole stack with the new level: its flight built on the floor below it, the level on its own floor. */
   floors: Floor[];
   /** The new level's walkable part. */
@@ -777,16 +782,17 @@ interface LevelMade {
  * `floors` must hold floors 0 to k (floor k created empty by the caller when the map has none yet). Null when there
  * is no room for the stairs.
  */
-function makeLevel(
+export function makeLevel(
   shell: Level,
   floors: Floor[],
   k: number,
   a: Area,
-  prev: Design,
+  prev: Design | null,
   part: StoreyPart,
   built: Built,
   rng: Rng,
   sky: { floor: string; light: number } | null,
+  avoid?: ReadonlySet<number>,
 ): LevelMade | null {
   const r = insideOf(a);
   const W = floors[0].width;
@@ -795,12 +801,14 @@ function makeLevel(
   const zl = built.zoneLooks[built.lookOf[a.id]] ?? built.zoneLooks[0];
   const inRoom = (x: number, y: number) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 && built.owner[y * W + x] === a.id;
   // The arriving flight's stairwell, its walls and landing (and a cell round them): never part of the new one.
-  const near = new Set<number>(part.keep);
-  for (let n = -1; n <= 7; n++)
-    for (let q = 0; q <= 3; q++) {
-      const p = runCell(r, prev.side, prev.foot + prev.dir * n, q);
-      near.add(p.y * W + p.x);
-    }
+  // (BLD: a floor of a building's wing may have no arriving flight in this room, and keeps off its doorways: avoid.)
+  const near = new Set<number>([...part.keep, ...(avoid ?? [])]);
+  if (prev)
+    for (let n = -1; n <= 7; n++)
+      for (let q = 0; q <= 3; q++) {
+        const p = runCell(r, prev.side, prev.foot + prev.dir * n, q);
+        near.add(p.y * W + p.x);
+      }
   const plain = (p: CellPos) => {
     if (!inRoom(p.x, p.y)) return false;
     const n = p.y * W + p.x;
@@ -910,12 +918,12 @@ function makeLevel(
 }
 
 /** Where a storey may lead: the cells of its rooms' rects (and a bridge between them), and those rooms. */
-interface Own {
+export interface Own {
   mine: Set<number>;
   areas: Set<number>;
 }
 
-function ownOf(areas: Area[], W: number, extra: readonly number[] = []): Own {
+export function ownOf(areas: Area[], W: number, extra: readonly number[] = []): Own {
   const mine = new Set<number>(extra);
   for (const a of areas) for (let y = a.rect.y; y < a.rect.y + a.rect.h; y++) for (let x = a.rect.x; x < a.rect.x + a.rect.w; x++) mine.add(y * W + x);
   return { mine, areas: new Set(areas.map((a) => a.id)) };
@@ -1036,7 +1044,7 @@ function makeBridge(ground0: Floor, upper0: Floor, higher: readonly Floor[], a: 
 }
 
 /** A wall across a long floor above, with a two-cell doorway, clear of the stairwell; null when there is no room. */
-function splitDeck(u: Cell[], r: Inside, d: Design, wall: Cell, inRoom: (x: number, y: number) => boolean, W: number, rng: Rng): Cell[] | null {
+export function splitDeck(u: Cell[], r: Inside, d: Design, wall: Cell, inRoom: (x: number, y: number) => boolean, W: number, rng: Rng): Cell[] | null {
   const iw = r.x1 - r.x0 + 1;
   const ih = r.y1 - r.y0 + 1;
   // The wall runs across the room's long way, at its middle (give or take a cell).
@@ -1064,13 +1072,13 @@ function splitDeck(u: Cell[], r: Inside, d: Design, wall: Cell, inRoom: (x: numb
 }
 
 /** The stack before a storey: its floors, its space and where the player can walk in it. */
-interface Base {
+export interface Base {
   floors: Floor[];
   space: Space;
   reach: Uint8Array;
 }
 
-function baseOf(shell: Level, floors: Floor[], startCell: number): Base {
+export function baseOf(shell: Level, floors: Floor[], startCell: number): Base {
   const space = buildSpace({ ...shell, floors });
   const W = floors[0].width;
   const sx = startCell % W;
@@ -1083,7 +1091,7 @@ function baseOf(shell: Level, floors: Floor[], startCell: number): Base {
  * `stairs` the stair cells that reach it (on floor `stairFloor`). Returns the stack with it when it passes, else what
  * is wrong in plain words.
  */
-function verify(
+export function verify(
   shell: Level,
   base: Base,
   after: Floor[],

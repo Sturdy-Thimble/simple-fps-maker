@@ -33,6 +33,7 @@ import { enemyDef } from '../../runtime/enemies';
 import { leadFirst, type Arm, type Foe, type ThemeKit } from './catalog';
 import { ENCOUNTERS, ROOM_ARCHETYPES, type EncounterId, type Personality, type Placement } from './archetypes';
 import { plainWall, type Built } from './geometry';
+import type { StoreyPart } from './storeys';
 import type { Plan } from './plan';
 import { RULES, ammoShareFor, densityOf, enemyCapFor, healthRateFor, suppliesFor, thingBudget, type EnemyDensity, type GenMode } from './rules';
 import type { BriefCharacter, BriefDocument } from './brief';
@@ -1142,15 +1143,41 @@ export function populate(i: PopulateInput): Placed {
       const d = enemyDef(x.type.slice(6) as EnemyId);
       return !d || d.moves === 'fly' || ((d.moves === undefined || d.moves === 'walk') && d.radius <= 0.5);
     };
-    for (const part of built.storeys) {
+    // BLD (owner: "encounters with intent", upper floors never empty): on a Single building's floors (wing parts), each
+    // floor of each wing has a fight of its own in its roomiest room that no stairs come up into (a room the player
+    // crosses to), whatever the room below is, and higher floors are not thinned out: each floor is its own place.
+    const wingFight = new Set<StoreyPart>();
+    const wingMap = built.storeys.some((p) => p.kind === 'wing');
+    if (wingMap) {
+      const groups = new Map<string, StoreyPart[]>();
+      for (const p of built.storeys) {
+        const g = `${p.floor}:${areas[p.area].zone}`;
+        groups.set(g, [...(groups.get(g) ?? []), p]);
+      }
+      for (const list of groups.values()) {
+        // (A room away from the start's first; over the start room only when the floor has nothing else, its enemies
+        // still kept clear of the start below: clearOfStart, the map check's own distance.)
+        const can = list.filter((p) => p.cells.length >= 9);
+        const pick = can.sort(
+          (p, q) =>
+            Number(p.area === startArea) - Number(q.area === startArea) ||
+            Number(!!p.flight?.length) - Number(!!q.flight?.length) ||
+            q.cells.length - p.cells.length,
+        )[0];
+        if (pick) wingFight.add(pick);
+      }
+    }
+    // (Each building floor's own fight first, lowest floor first, so the enemy cap never leaves a top floor empty.)
+    const upOrder = wingMap ? [...[...wingFight].sort((p, q) => p.floor - q.floor), ...built.storeys.filter((p) => !wingFight.has(p))] : built.storeys;
+    for (const part of upOrder) {
       let uf = upper[part.floor - 1];
-      if (!uf || !enemiesWanted || part.area === startArea) continue;
+      if (!uf || !enemiesWanted || (part.area === startArea && !wingFight.has(part))) continue;
       // A quiet room stays quiet down here; its floor above sometimes has a lone guard (never over a breather before
       // a big fight). A fight room's floor above has its share, by the density.
-      const fight = fightUp(part.area);
+      const fight = fightUp(part.area) || wingFight.has(part);
       if (fight ? !(dens.count >= 1 || urng.chance(dens.count)) : beats.get(part.area) === 'rest' || !urng.chance(0.6 * Math.min(1, dens.count))) continue;
-      // (Higher floors: not every one has a fight, and fewer on it.)
-      if (part.floor >= 2 && !urng.chance(0.7)) continue;
+      // (Higher floors: not every one has a fight, and fewer on it; a building floor's own fight always.)
+      if (part.floor >= 2 && !wingFight.has(part) && !urng.chance(0.7)) continue;
       const near = byKeep(part.keep);
       const taken = new Set<number>(uf.things.map((t) => Math.floor(t.y) * W + Math.floor(t.x)));
       const here = uf;
@@ -1163,7 +1190,7 @@ export function populate(i: PopulateInput): Placed {
       const landing = landingOf(part);
       const edge = cells.filter((p) => openEdge(here, p));
       const from = part.kind === 'gallery' && edge.length ? edge : byDist(cells, landing, true).slice(0, Math.max(4, Math.ceil(cells.length / 2)));
-      const n = fight ? Math.max(1, Math.round(Math.min(dens.count > 1 ? 3 : 2, Math.max(1, Math.round((cells.length / 16) * dens.count))) / part.floor)) : 1;
+      const n = fight ? Math.max(wingFight.has(part) ? 2 : 1, Math.round(Math.min(dens.count > 1 ? 3 : 2, Math.max(1, Math.round((cells.length / 16) * dens.count))) / (wingFight.has(part) ? 1 : part.floor))) : 1;
       const look = part.kind === 'gallery' ? centreOf(part.over ?? part.area) : landing;
       // (Galleries: anywhere along the edge, spread out; a floor above: the far part first, from the landing.)
       const order =
@@ -2146,10 +2173,22 @@ export function populate(i: PopulateInput): Placed {
       const type = nextReward();
       if (putSupply(type, p)) account(type);
     }
+    // (BLD: a Single building's floor is one place, room to room: one reward a floor and wing, where nothing worth
+    // finding is yet, not one in every room. Maps without building floors: every part, as before.)
+    const wings = !!built.storeys?.some((p) => p.kind === 'wing');
+    const groupOf = (part: { floor: number; area: number }) => `${part.floor}:${areas[part.area].zone}`;
+    const held2 = new Set<string>();
+    if (wings && upper && built.storeys)
+      for (const part of built.storeys) {
+        const uf = upper[part.floor - 1];
+        const mine = new Set(part.cells);
+        if (uf?.things.some((t) => WORTH.test(t.type) && mine.has(Math.floor(t.y) * W + Math.floor(t.x)))) held2.add(groupOf(part));
+      }
     if (upper && built.storeys)
       for (const part of built.storeys) {
         const uf = upper[part.floor - 1];
         if (!uf || !part.cells.length) continue;
+        if (wings && held2.has(groupOf(part))) continue;
         const mine = new Set(part.cells);
         if (uf.things.some((t) => WORTH.test(t.type) && mine.has(Math.floor(t.y) * W + Math.floor(t.x)))) continue;
         const near = byKeep(part.keep);
@@ -2166,6 +2205,7 @@ export function populate(i: PopulateInput): Placed {
         if (nf.things.length <= before) continue;
         upper[part.floor - 1] = nf;
         account(type);
+        if (wings) held2.add(groupOf(part));
       }
   }
   if (i.crumbs && !versus) {

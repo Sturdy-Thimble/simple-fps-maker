@@ -47,6 +47,37 @@ export function cleanFloors(v: unknown, s: StructureId): number {
 /** The setting a structure builds with. */
 export const STRUCTURE_SETTING: Record<StructureId, SettingId> = { building: 'indoor', town: 'town', city: 'town' };
 
+/**
+ * STRUCT (owner, 2026-12-12: "unable to change the setting when setting it to building"): the settings each structure
+ * can be made in, so the creator's setting stays theirs. The first is what Random gets (STRUCTURE_SETTING). The rest are
+ * left out because they cannot be that structure: a Single building in a town is a Town; caves and the wilds have no
+ * rooms to stack floors on; an arena is for deathmatch.
+ */
+export const STRUCTURE_SETTINGS: Record<StructureId, readonly SettingId[]> = {
+  building: ['indoor', 'fortress', 'ruins', 'mixed'],
+  town: ['town', 'mixed', 'wilderness', 'fortress', 'ruins'],
+  city: ['town', 'mixed', 'ruins'],
+};
+
+/** The setting a structure is made in: the one asked for when the structure can be made there, else its own. */
+export function structureSetting(s: StructureId, asked: SettingId | 'random' | undefined): SettingId {
+  return asked && asked !== 'random' && STRUCTURE_SETTINGS[s].includes(asked) ? asked : STRUCTURE_SETTING[s];
+}
+
+/** Why a setting cannot be chosen with a structure (for the Generate window), or null when it can. */
+export function settingClash(s: StructureId, setting: SettingId): string | null {
+  if (STRUCTURE_SETTINGS[s].includes(setting)) return null;
+  if (s === 'building') return setting === 'town' ? 'A town of buildings is the Town structure.' : setting === 'arena' ? 'Arenas are for deathmatch maps.' : 'No rooms to stack floors on there.';
+  return setting === 'indoor' ? 'One indoor building is the Single building structure.' : setting === 'arena' ? 'Arenas are for deathmatch maps.' : 'No streets or buildings there.';
+}
+
+/** The sizes a structure cannot be made at (a city is Large at least, a town Medium), with why. */
+export function sizeClash(s: StructureId | null, size: SizeId): string | null {
+  if (s === 'city' && (size === 'small' || size === 'medium')) return 'A city is Large or Huge.';
+  if (s === 'town' && size === 'small') return 'A town is Medium or bigger.';
+  return null;
+}
+
 /** The smallest map size a structure is made at (a city is large: QA, "City: larger"). */
 export function structureSize(s: StructureId | undefined, size: SizeId): SizeId {
   if (s === 'city') return size === 'huge' ? 'huge' : 'large';

@@ -33,7 +33,7 @@ import { MATCH_PRESETS, presetOptions } from '../../project/generator/matchPrese
 import { CAMPAIGN_PRESETS, FORM_NAMES, campaignPresetOptions } from '../../project/generator/campaignPresets';
 import { placeKindsFor } from '../../project/generator/places';
 import { FORM_IDS } from '../../project/generator/plan';
-import { DEFAULT_FLOORS, DENSITY_IDS as BUILDING_DENSITIES, DENSITY_INFO as BUILDING_DENSITY_INFO, STRUCTURE_IDS, STRUCTURE_INFO, structureLine, type StructureId } from '../../project/generator/structure';
+import { DEFAULT_FLOORS, DENSITY_IDS as BUILDING_DENSITIES, DENSITY_INFO as BUILDING_DENSITY_INFO, STRUCTURE_IDS, STRUCTURE_INFO, settingClash, sizeClash, structureLine, structureSetting, structureSize, type StructureId } from '../../project/generator/structure';
 import { addGenerated, addRun, contextOf, generateRun } from '../../project/generator/project';
 import { LOCK_KEYS, randomOptions, type LockKey } from '../../project/generator/randomize';
 import { SCORE_NAMES, diagnose, type ScorePart } from '../../project/generator/score';
@@ -235,6 +235,9 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
   // STRUCT: the structure asked for (Auto: none) and its floors.
   const structure: StructureId | null = o.structure && o.structure !== 'auto' ? o.structure : null;
   const floors = structure ? Math.max(structure === 'building' ? 1 : 2, Math.min(5, o.floors ?? DEFAULT_FLOORS[structure])) : 3;
+  // (STRUCT: the setting and size the map is really made with: one a structure cannot have shows the one it gets.)
+  const shownSetting = structure && o.setting && o.setting !== 'random' && settingClash(structure, o.setting) ? structureSetting(structure, 'random') : (o.setting ?? 'random');
+  const shownSize = structure ? structureSize(structure, o.size ?? 'medium') : (o.size ?? 'medium');
   const difficulty = (o.difficulty ?? 'medium') as Difficulty;
   const complexity = o.complexity ?? 3;
   const footer = (
@@ -415,7 +418,10 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
           <h4 className="gen-head">Setting</h4>
           {structure && (
             <p className="muted gen-hint" data-testid="gen-setting-by-structure">
-              The structure sets it: {structure === 'building' ? 'an indoor building' : 'a town or city'}. Choose Auto above to pick a setting.
+              {(o.setting ?? 'random') === 'random'
+                ? `Random: the ${STRUCTURE_INFO[structure].name.toLowerCase()} is made as ${SETTING_INFO[structureSetting(structure, 'random')].name.toLowerCase()}.`
+                : `Made as ${SETTING_INFO[structureSetting(structure, o.setting)].name.toLowerCase()}.`}{' '}
+              Settings a {STRUCTURE_INFO[structure].name.toLowerCase()} cannot be are greyed out (hover one to see why).
             </p>
           )}
           <div className="gen-settings" role="radiogroup" aria-label="Setting">
@@ -423,12 +429,12 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
               <button
                 key={s}
                 role="radio"
-                aria-checked={(o.setting ?? 'random') === s}
-                className={`gen-card gen-setting${(o.setting ?? 'random') === s ? ' on' : ''}`}
+                aria-checked={shownSetting === s}
+                className={`gen-card gen-setting${shownSetting === s ? ' on' : ''}`}
                 onClick={() => set({ setting: s })}
-                disabled={!!structure}
+                disabled={!!structure && s !== 'random' && !!settingClash(structure, s)}
                 data-testid={`gen-setting-${s}`}
-                data-tip={SETTING_INFO[s].hint}
+                data-tip={(structure && s !== 'random' && settingClash(structure, s)) || SETTING_INFO[s].hint}
               >
                 {SETTING_INFO[s].name}
               </button>
@@ -436,8 +442,8 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
           </div>
           <Field label="Size">
             <Segmented
-              value={o.size ?? 'medium'}
-              options={SIZE_IDS.map((s) => ({ value: s, label: RULES.sizes[s].name, tip: `About ${RULES.sizes[s].minutes} to play.` }))}
+              value={shownSize}
+              options={SIZE_IDS.map((s) => ({ value: s, label: RULES.sizes[s].name, tip: sizeClash(structure, s) ?? `About ${RULES.sizes[s].minutes} to play.`, disabled: !!sizeClash(structure, s) }))}
               onChange={(size) => set({ size })}
               testId="gen-size"
             />

@@ -1,0 +1,360 @@
+/**
+ * BLD (owner, 2026-12-12): the floors of a Single building are "almost totally empty with no progression scheme or
+ * character to them". This gives each floor above the ground what it is for, once wings.ts has built them and populate
+ * has placed the fights and supplies:
+ *
+ * - The building's identity (its place: an office tower, an apartment block, a research site, a hospital, a hotel; any
+ *   other place from its own room list) decides what each floor is: open-plan offices, then meeting rooms, servers and
+ *   the executive floor at the top; flats up every landing and the plant room on top; laboratories, containment,
+ *   records and the director's level. The floor is named for it ("Floor 3: Laboratories").
+ * - Each room up there becomes one of that floor's rooms: the room style's own walls, floor, ceiling and light (so the
+ *   floors look different, not five copies) and its own furniture (furnishRoom, the editor's room styles).
+ * - Purposeful, not piled up (owner: "don't let more variety mean more spawned objects"): furniture comes out of a
+ *   budget the frame-rate check allows, shared by room size; nothing stands on a landing, in a doorway, on the way
+ *   between a room's ways in, or on a cell that already holds something; a room keeps its middle piece and corners
+ *   before its edge pieces. Each floor gets one story detail from its place (papers on a desk, belongings, specimen
+ *   jars), not a scatter.
+ * - Progression: a key found in a wing with floors above is taken up them (the top floor on an exploring map, half way
+ *   up on a straightforward one), to the room furthest from the stairs, so climbing is how the way on opens. Its room
+ *   gets a guard from that floor's own fight when it has none (moved, never added: the supplies stay balanced). The
+ *   map check still proves every key, door and thing reachable before the map is kept.
+ */
+import { decorationProps } from '../../assets/builtin';
+import type { Rng } from '../../music/rng';
+import { placeThing } from '../ops';
+import { bodyReaches, furnishRoom, getRoomPreset, solidRadius } from '../presets';
+import { OPEN, type Floor, type Thing } from '../types';
+import type { Built } from './geometry';
+import { badFoeCell, START_NEAR } from './enemyCheck';
+import { placeKindById } from './places';
+import type { Area, Plan } from './plan';
+import { insideOf, type StoreyPart } from './storeys';
+
+/** What a floor of a building is for: its name and the room styles its rooms take (the first for its biggest). */
+export interface FloorRole {
+  name: string;
+  rooms: readonly string[];
+}
+
+/** A building's floors above the ground: the floors in turn (the last repeats), and its top floor. */
+interface Identity {
+  floors: readonly FloorRole[];
+  top: FloorRole;
+}
+
+const RESEARCH: Identity = {
+  floors: [
+    { name: 'Laboratories', rooms: ['lab', 'lab', 'office', 'server'] },
+    { name: 'Containment', rooms: ['quarantine', 'corrupted_lab', 'storage', 'lab'] },
+    { name: 'Records and servers', rooms: ['server', 'office', 'storage'] },
+  ],
+  top: { name: "Director's level", rooms: ['command', 'office', 'reactor'] },
+};
+
+/** Hand-made identities for the buildings people know (the rest come from their place's own rooms). */
+const IDENTITIES: Readonly<Record<string, Identity>> = {
+  office_tower: {
+    floors: [
+      { name: 'Open-plan offices', rooms: ['office', 'office', 'cafeteria', 'bathroom'] },
+      { name: 'Meeting rooms', rooms: ['office', 'security', 'storage', 'office'] },
+      { name: 'IT and servers', rooms: ['server', 'office', 'storage'] },
+    ],
+    top: { name: 'Executive floor', rooms: ['command', 'office', 'server'] },
+  },
+  apartment_block: {
+    floors: [
+      { name: 'Flats', rooms: ['apartment', 'apartment', 'bathroom', 'storage'] },
+      { name: 'Flats', rooms: ['apartment', 'bathroom', 'apartment', 'locker_room'] },
+    ],
+    top: { name: 'Top flats and plant room', rooms: ['apartment', 'maintenance', 'generator'] },
+  },
+  hotel: {
+    floors: [{ name: 'Guest rooms', rooms: ['hotel_room', 'hotel_room', 'bathroom', 'storage'] }],
+    top: { name: 'Suites and offices', rooms: ['hotel_room', 'office', 'server'] },
+  },
+  hospital: {
+    floors: [
+      { name: 'Wards', rooms: ['ward', 'clinic', 'bathroom', 'storage'] },
+      { name: 'Surgery', rooms: ['operating', 'clinic', 'storage'] },
+    ],
+    top: { name: 'Quarantine', rooms: ['quarantine', 'morgue', 'lab'] },
+  },
+  research_site: RESEARCH,
+  research_station: RESEARCH,
+  research_colony: RESEARCH,
+  research_park: RESEARCH,
+  lab: RESEARCH,
+};
+
+/** Room styles that exist (an identity never names one the editor does not have). */
+const real = (ids: readonly string[]) => ids.filter((id) => !!getRoomPreset(id));
+
+/** A building's identity: its own, else from its place's rooms, else from the styles its ground floor already has. */
+export function identityOf(placeId: string | undefined, groundStyles: readonly string[]): Identity {
+  const own = placeId ? IDENTITIES[placeId] : undefined;
+  if (own) return own;
+  const place = placeKindById(placeId);
+  if (place) {
+    const core = place.rooms.core ?? [];
+    const small = place.rooms.small ?? [];
+    const deep = place.rooms.deep ?? [];
+    return {
+      floors: [
+        { name: 'Upper floor', rooms: real(core).length ? core : groundStyles },
+        { name: 'Upper floor', rooms: real([...small, ...core]).length ? [...small, ...core] : groundStyles },
+      ],
+      top: { name: 'Top floor', rooms: real(deep).length ? deep : groundStyles },
+    };
+  }
+  return { floors: [{ name: 'Upper floor', rooms: groundStyles }], top: { name: 'Top floor', rooms: groundStyles } };
+}
+
+/** The role of floor k (1 is the first above the ground) of a building `count` floors tall. */
+export function roleOf(id: Identity, k: number, count: number): FloorRole {
+  if (k === count - 1 && count > 2) return id.top;
+  return id.floors[Math.min(k - 1, id.floors.length - 1)];
+}
+
+export interface BuildingInput {
+  plan: Plan;
+  built: Built;
+  ground: Floor;
+  upper: Floor[];
+  parts: readonly StoreyPart[];
+  placeId?: string;
+  rng: Rng;
+  /** Things the frame-rate check still allows (furniture and story details come out of it). */
+  budget: number;
+  /** Straightforward maps keep keys half way up; others take them to the top. */
+  straightforward: boolean;
+  /** Take keys up the stairs (a Single building; towns and cities keep theirs where they are). */
+  keys: boolean;
+}
+
+export interface BuildingResult {
+  ground: Floor;
+  upper: Floor[];
+  /** Furniture and story details placed upstairs. */
+  placed: number;
+  /** Keys taken up a floor or more. */
+  keysUp: number;
+  /** What each floor above is (its role's name), bottom to top. */
+  roles: string[];
+}
+
+const N4: readonly [number, number][] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+/** The most furniture one room gets (its middle piece and corners first). */
+const ROOM_CAP = 7;
+
+export function shapeBuilding(i: BuildingInput): BuildingResult {
+  const { plan, built, rng } = i;
+  const W = i.ground.width;
+  const count = i.upper.length + 1;
+  const groundStyles = [...new Set(plan.areas.filter((a) => a.kind === 'room').map((a) => built.looks[a.id]?.preset))].filter(
+    (x): x is string => !!x && !!getRoomPreset(x),
+  );
+  const id = identityOf(i.placeId, groundStyles);
+  const upper = i.upper.slice();
+  let ground = i.ground;
+  const roles: string[] = [];
+  let left = Math.max(0, i.budget);
+  let placed = 0;
+  const thingAt = (f: Floor) => new Set(f.things.map((t) => Math.floor(t.y) * W + Math.floor(t.x)));
+
+  // 1. Each floor: its role, its rooms' styles and furniture.
+  const roomCells = (a: Area, f: Floor) => {
+    const r = insideOf(a);
+    const out: number[] = [];
+    for (let y = r.y0; y <= r.y1; y++)
+      for (let x = r.x0; x <= r.x1; x++) {
+        const n = y * W + x;
+        if (built.owner[n] === a.id && f.cells[n].kind === 'floor' && f.cells[n].floor !== OPEN) out.push(n);
+      }
+    return out;
+  };
+  const allCells =
+    upper.reduce((s, f, n) => s + i.parts.filter((p) => p.floor === n + 1).reduce((t, p) => t + roomCells(plan.areas[p.area], f).length, 0), 0) || 1;
+  for (let k = 1; k < count; k++) {
+    const role = roleOf(id, k, count);
+    const styles = real(role.rooms).length ? real(role.rooms) : groundStyles;
+    roles.push(role.name);
+    let f = upper[k - 1];
+    f = { ...f, name: `Floor ${k + 1}: ${role.name}`.slice(0, 40) };
+    const here = i.parts.filter((p) => p.floor === k).sort((p, q) => roomCells(plan.areas[q.area], f).length - roomCells(plan.areas[p.area], f).length);
+    // (The biggest room takes the role's first style; the rest in turn from a shuffled start, so floors differ.)
+    const offset = styles.length > 1 ? rng.int(0, styles.length - 1) : 0;
+    here.forEach((p, n) => {
+      const style = n === 0 ? styles[0] : styles[(n + offset) % styles.length];
+      const ps = getRoomPreset(style);
+      if (!ps || !style) return;
+      const a = plan.areas[p.area];
+      const r = insideOf(a);
+      // Its look: the style's walls, floor, ceiling and light (blended with the map's light, so a dark map stays dark).
+      const cells = f.cells.slice();
+      for (let y = a.rect.y; y < a.rect.y + a.rect.h; y++)
+        for (let x = a.rect.x; x < a.rect.x + a.rect.w; x++) {
+          const m = y * W + x;
+          const c = cells[m];
+          const inRoom = x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 && built.owner[m] === a.id;
+          if (c.kind === 'wall') cells[m] = { ...c, wall: ps.wall };
+          else if (inRoom && c.kind === 'floor')
+            cells[m] = { ...c, floor: c.floor === OPEN ? OPEN : ps.floor, ceiling: ps.ceiling, wall: ps.wall, light: Math.round((c.light + ps.light) / 2) };
+        }
+      f = { ...f, cells };
+      // Its furniture, kept off its ways: the landing and doorways, and the walk between them.
+      const mine = roomCells(a, f);
+      const mineSet = new Set(mine);
+      const doors = new Set<number>(p.keep);
+      for (const n of mine) {
+        const x = n % W;
+        const y = (n - x) / W;
+        for (const [dx, dy] of N4) {
+          const m = (y + dy) * W + x + dx;
+          const c = f.cells[m];
+          // (A doorway in its wall, or the edge of the stairwell.)
+          if (
+            !mineSet.has(m) &&
+            c &&
+            c.kind === 'floor' &&
+            (c.floor === OPEN || built.owner[m] !== a.id || x + dx < r.x0 || x + dx > r.x1 || y + dy < r.y0 || y + dy > r.y1)
+          )
+            doors.add(n);
+        }
+      }
+      const lane = walkBetween([...doors], mineSet, W);
+      for (const n of doors) lane.add(n);
+      const share = Math.round((left * mine.length) / allCells) + (n === 0 ? 1 : 0);
+      const cap = Math.min(ROOM_CAP, Math.max(mine.length >= 12 ? 1 : 0, share));
+      if (cap <= 0 || left <= 0) return;
+      const before = new Set(f.things.map((t) => t.id));
+      const taken = thingAt(f);
+      const made = furnishRoom(f, a.rect, style);
+      const added = made.things.filter((t) => !before.has(t.id));
+      const ok = (t: Thing) => {
+        const n = Math.floor(t.y) * W + Math.floor(t.x);
+        if (!mineSet.has(n) || lane.has(n) || taken.has(n)) return false;
+        const rad = solidRadius(t);
+        return rad <= 0 || ![...lane].some((m) => bodyReaches(t.x, t.y, rad, { x: m % W, y: Math.floor(m / W) }));
+      };
+      // (The middle piece and the corners first: what the room is; then its edge pieces.)
+      const keep = added.filter(ok).slice(0, Math.min(cap, left));
+      const keepIds = new Set(keep.map((t) => t.id));
+      f = { ...f, things: [...f.things, ...added.filter((t) => keepIds.has(t.id))] };
+      placed += keep.length;
+      left -= keep.length;
+    });
+    // One story detail for the floor, from its place: in a room, off its ways, on a free cell.
+    const scene = placeKindById(i.placeId)?.scene ?? [];
+    if (scene.length && left > 0 && here.length) {
+      const p = here[rng.int(0, here.length - 1)];
+      const taken = thingAt(f);
+      const keepSet = new Set(p.keep);
+      const spots = p.cells.filter((n) => !taken.has(n) && !keepSet.has(n));
+      if (spots.length) {
+        const n = spots[rng.int(0, spots.length - 1)];
+        const art = scene[rng.int(0, scene.length - 1)];
+        const props = decorationProps(art);
+        if (!props.solid) {
+          const nf = placeThing(f, 'decoration', { x: n % W, y: Math.floor(n / W) }, rng.int(0, 3) * 90, undefined, props);
+          if (nf.things.length > f.things.length) {
+            f = nf;
+            placed++;
+            left--;
+          }
+        }
+      }
+    }
+    upper[k - 1] = f;
+  }
+
+  // 2. Keys up the stairs: a key in a wing with floors above goes up them, to the room furthest from the stairs.
+  let keysUp = 0;
+  for (const key of i.keys ? ground.things.filter((t) => t.type.startsWith('key_')) : []) {
+    const room = built.owner[Math.floor(key.y) * W + Math.floor(key.x)];
+    const zone = plan.areas[room]?.zone;
+    if (zone === undefined) continue;
+    const ups = i.parts.filter((p) => plan.areas[p.area].zone === zone && p.cells.length);
+    if (!ups.length) continue;
+    const highest = Math.max(...ups.map((p) => p.floor));
+    const floorK = i.straightforward ? Math.max(1, Math.ceil(highest / 2)) : highest;
+    const on = ups.filter((p) => p.floor === floorK);
+    if (!on.length) continue;
+    const fl = upper[floorK - 1];
+    const taken = thingAt(fl);
+    // (Furthest from the stairs that came up to this floor: a room with none of its own first.)
+    const stairs = on.flatMap((p) => (p.flight?.length ? p.keep.slice(0, 2) : []));
+    const far = (n: number) => (stairs.length ? Math.min(...stairs.map((s) => Math.hypot((s % W) - (n % W), Math.floor(s / W) - Math.floor(n / W)))) : 0);
+    let best = -1;
+    let bestD = -1;
+    let bestPart: StoreyPart | null = null;
+    for (const p of on) {
+      const keepSet = new Set(p.keep);
+      for (const n of p.cells) {
+        if (taken.has(n) || keepSet.has(n) || fl.cells[n].kind !== 'floor' || fl.cells[n].floor === OPEN) continue;
+        const d = far(n) + (p.flight?.length ? 0 : 3);
+        if (d > bestD) {
+          bestD = d;
+          best = n;
+          bestPart = p;
+        }
+      }
+    }
+    if (best < 0 || !bestPart) continue;
+    const moved = { ...key, x: (best % W) + 0.5, y: Math.floor(best / W) + 0.5 };
+    ground = { ...ground, things: ground.things.filter((t) => t.id !== key.id) };
+    let nf: Floor = { ...fl, things: [...fl.things, moved] };
+    // A guard in its room: one of this floor's own enemies when the room has none (moved, never added).
+    const roomOf = new Set(bestPart.cells);
+    const isFoe = (t: Thing) => t.type.startsWith('enemy_');
+    if (!nf.things.some((t) => isFoe(t) && roomOf.has(Math.floor(t.y) * W + Math.floor(t.x)))) {
+      const foe = nf.things.find((t) => isFoe(t) && !roomOf.has(Math.floor(t.y) * W + Math.floor(t.x)));
+      const keepSet = new Set(bestPart.keep);
+      const occupied = thingAt(nf);
+      // (Where an enemy may stand up here: the map check's rules, never near the start below, with headroom.)
+      const start = ground.things.find((t) => t.type === 'player_start');
+      const spot = foe
+        ? bestPart.cells.filter((n) => {
+            const c = nf.cells[n];
+            const x = n % W;
+            const y = Math.floor(n / W);
+            if (occupied.has(n) || keepSet.has(n) || badFoeCell(c) || c.ceilingHeight - c.floorHeight < 8) return false;
+            if (start && Math.hypot(x + 0.5 - start.x, y + 0.5 - start.y) < 2 * START_NEAR + 1) return false;
+            if (N4.some(([dx, dy]) => nf.cells[(y + dy) * W + x + dx]?.kind === 'empty')) return false;
+            return Math.hypot(x - (best % W), y - Math.floor(best / W)) >= 1.5;
+          })[0]
+        : undefined;
+      if (foe && spot !== undefined)
+        nf = { ...nf, things: nf.things.map((t) => (t.id === foe.id ? { ...t, x: (spot % W) + 0.5, y: Math.floor(spot / W) + 0.5 } : t)) };
+    }
+    upper[floorK - 1] = nf;
+    keysUp++;
+  }
+  return { ground, upper, placed, keysUp, roles };
+}
+
+/** The cells on the shortest walks inside a room between each of its ways in (kept clear of furniture). */
+function walkBetween(ends: number[], cells: ReadonlySet<number>, W: number): Set<number> {
+  const out = new Set<number>();
+  if (ends.length < 2) return out;
+  const from = ends[0];
+  const prev = new Map<number, number>([[from, -1]]);
+  const q = [from];
+  for (let h = 0; h < q.length; h++) {
+    const n = q[h];
+    const x = n % W;
+    const y = (n - x) / W;
+    for (const [dx, dy] of N4) {
+      const m = (y + dy) * W + x + dx;
+      if (!cells.has(m) || prev.has(m)) continue;
+      prev.set(m, n);
+      q.push(m);
+    }
+  }
+  for (const e of ends.slice(1)) for (let n = e; n >= 0 && prev.has(n); n = prev.get(n)!) out.add(n);
+  return out;
+}

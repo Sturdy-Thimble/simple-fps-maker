@@ -107,3 +107,34 @@ test('Town and City: made, saved, reopened and started', async ({ page }) => {
   }
   expect(errors).toEqual([]);
 });
+
+// SET (owner, 2026-12-12: "unable to change the setting when setting it to building"): with Single building picked,
+// the settings a building can be made as stay pickable and stay picked through Generate; the others are greyed out
+// with the reason on hover; the window says what the map is made as.
+test('Single building: a setting it can be made as is picked, kept through Generate; the rest are greyed out', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByTestId('home')).toBeVisible();
+  await page.evaluate(async () => window.sfm.newProject('Setting test', 'empty'));
+  await openTab(page, 'maps');
+  await page.getByTestId('generate-map').click();
+  await expect(page.getByTestId('gen-summary')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('gen-structure-building').click();
+  for (const s of ['indoor', 'fortress', 'ruins', 'mixed']) await expect(page.getByTestId(`gen-setting-${s}`), s).toBeEnabled();
+  for (const s of ['caves', 'wilderness', 'town']) {
+    await expect(page.getByTestId(`gen-setting-${s}`), s).toBeDisabled();
+    expect(await page.getByTestId(`gen-setting-${s}`).getAttribute('data-tip'), s).toMatch(/\S/);
+  }
+  await page.getByTestId('gen-setting-fortress').click();
+  await expect(page.getByTestId('gen-setting-fortress')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('gen-setting-by-structure')).toContainText('Made as fortress');
+  await page.getByTestId('gen-setting-ruins').click();
+  await expect(page.getByTestId('gen-setting-ruins')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('gen-setting-fortress')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('gen-generate').click();
+  await expect(page.getByTestId('gen-structure-result')).toContainText('Single building', { timeout: 60_000 });
+  // (Still the one picked after the map is made: the window never quietly puts another back.)
+  await expect(page.getByTestId('gen-setting-ruins')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('gen-setting-by-structure')).toContainText('Made as ruins');
+  expect(errors).toEqual([]);
+});

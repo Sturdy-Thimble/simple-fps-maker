@@ -9,11 +9,15 @@ import type { GenResult } from './index';
 const T = 240_000;
 const floorsOf = (r: GenResult) => r.level.floors.length;
 
-/** Every floor above the ground is reached by stairs from the floor below, in the same building. */
+/**
+ * Every floor above the ground is reached by stairs from the floor below, in the same building. (A building's wing
+ * parts are rooms reached across their floor from its stairs, not each by stairs of its own: building.test.ts walks
+ * every floor of them with the game's own rules.)
+ */
 function stacked(r: GenResult): string[] {
   const bad: string[] = [];
   for (const p of r.storeys ?? []) {
-    if (p.kind === 'gallery' || p.kind === 'roof' || p.kind === 'bridge') continue;
+    if (p.kind === 'gallery' || p.kind === 'roof' || p.kind === 'bridge' || p.kind === 'wing') continue;
     if (!p.flight?.length) bad.push(`floor ${p.floor + 1} over area ${p.area} has no stairs`);
     if (p.floor > 1 && !(r.storeys ?? []).some((q) => q.area === p.area && q.floor === p.floor - 1))
       bad.push(`floor ${p.floor + 1} over area ${p.area} stands on nothing`);
