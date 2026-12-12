@@ -162,3 +162,37 @@ test("the player's Look sensitivity scales the stick's turning; 100% is exactly 
   // A new reader starts at 100% (the game sets the player's each frame).
   expect(new Gamepads(source).lookScale).toBe(1);
 });
+
+// GM (owner, 2026-12-12): Quick melee on R3 by default, rebindable like the other actions; settings saved before it
+// existed get R3 for it with every other button as it was.
+test('Quick melee: R3 by default (it still swims down in deep water), can be moved, and old settings keep their buttons', () => {
+  expect(DEFAULT_BUTTONS.melee).toBe(11);
+  expect(new Set(Object.values(DEFAULT_BUTTONS)).size).toBe(Object.values(DEFAULT_BUTTONS).length);
+  const old = normalizePadSettings({ buttons: { fire: 7, aim: 6, jump: 1, use: 2, reload: 0, next: 3, prev: 4, light: 12 } });
+  expect(old.buttons).toMatchObject({ jump: 1, reload: 0, melee: 11 });
+  const { source, set } = stickPad();
+  const pads = new Gamepads(source);
+  const { g, did } = testGame();
+  const target: PadTarget = { ...g, quickMelee: () => did.push('melee') };
+  pads.poll(target, 1 / 60);
+  set(11, true);
+  pads.poll(target, 1 / 60);
+  expect(did).toContain('melee');
+  expect(target.controls.rise).toBe(-1);
+  set(11, false);
+  pads.poll(target, 1 / 60);
+  // Moved to the right bumper: RB swings, R3 no longer does (it only swims down).
+  did.length = 0;
+  pads.settings = { ...DEFAULT_PAD, buttons: swapButton(DEFAULT_BUTTONS, 'melee', 5) };
+  set(5, true);
+  pads.poll(target, 1 / 60);
+  expect(did).toContain('melee');
+  expect(did).not.toContain('cycle 1');
+  set(5, false);
+  pads.poll(target, 1 / 60);
+  did.length = 0;
+  set(11, true);
+  pads.poll(target, 1 / 60);
+  expect(did).not.toContain('melee');
+  expect(padGameControls(pads.settings.buttons).find((c) => c.does === 'Quick melee')?.button).toBe('RB [R1]');
+});

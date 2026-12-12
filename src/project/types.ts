@@ -766,6 +766,11 @@ export interface PlayerSettings {
    * always carried. Absent (older projects, "Automatic"): the pistol, else the first gun the game starts with.
    */
   startWeapon?: WeaponId;
+  /**
+   * GM (owner, 2026-12-12): the close-up weapon Quick Melee swings (Game settings → Game mode → Starting loadout), always
+   * carried while Quick Melee is on. Absent ("Automatic"): the best close-up weapon the player carries, else the knife.
+   */
+  meleeWeapon?: WeaponId;
 }
 
 export interface GameSettings {
@@ -846,6 +851,27 @@ export interface GameSettings {
   viewKick?: boolean;
   /** Environmental audio (Game settings → Sounds): reverb, echoes, muffling by walls, footsteps. Missing: all automatic. */
   audio?: AudioSettings;
+  /**
+   * GM (owner, 2026-12-12, Game settings → Game mode): blood and gore effects. Missing (every older project): on, and each
+   * player may still turn them off (Options → Disable Gore). false: off for everyone (the player's switch shows it, locked).
+   */
+  gore?: boolean;
+  /**
+   * GM: Paintball Mode for everyone: guns, bows and plasma shoot blue and green paint balls (only the look). Missing: off,
+   * each player may turn it on (Options → Paintball Mode). true: on for everyone (the player's switch shows it, locked).
+   */
+  paintball?: boolean;
+  /**
+   * GM: magazines and reloading. Missing (every older project): on, as before. false ("Classic"): no magazines and no
+   * reloading; every gun fires straight from its ammunition until that runs out, the reload key does nothing, the HUD
+   * shows the one count, and bots and every other player follow the same rule.
+   */
+  reloading?: boolean;
+  /**
+   * GM: Quick Melee (G, R3 on a controller, a touch button): a swing of the close-up weapon (player.meleeWeapon, else the
+   * best one carried) without putting the gun away. Missing: on. false: off (and no melee weapon is added at the start).
+   */
+  quickMelee?: boolean;
 }
 
 /** How the player comes back to a checkpoint after dying alone (GameSettings.checkpointRespawn). */

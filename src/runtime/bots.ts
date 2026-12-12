@@ -84,8 +84,11 @@ export interface BotHost {
   /** It walks into this cell: open an ordinary door there. */
   openDoorAt(x: number, y: number): void;
   items(): readonly BotItem[];
-  /** Fire the bot's weapon in this direction (the game works out what it hits). */
-  fire(f: Fighter, weapon: WeaponId, yaw: number, pitch: number): void;
+  /**
+   * Fire the bot's weapon in this direction (the game works out what it hits). GM: it may return seconds the bot then
+   * waits to reload (the game's Reloading rule, as for players).
+   */
+  fire(f: Fighter, weapon: WeaponId, yaw: number, pitch: number): number | void;
   /** Seconds between shots of a weapon. */
   rate(w: WeaponId): number;
   /** Places to wander to when there is nothing better to do. */
@@ -328,7 +331,8 @@ export function thinkBot(h: BotHost, f: Fighter, b: BotState, dt: number): void 
     b.cooldown = h.rate(f.weapon) * (b.skill === 'easy' ? 1.6 : b.skill === 'normal' ? 1.2 : 1);
     if (h.rand() <= s.fireChance) {
       const err = () => (h.rand() * 2 - 1) * s.aimError * (1 + Math.min(2, dist / 15));
-      h.fire(f, f.weapon, p.yaw + err(), p.pitch + err() * 0.5);
+      const reload = h.fire(f, f.weapon, p.yaw + err(), p.pitch + err() * 0.5);
+      if (reload) b.cooldown += reload;
     }
   }
 

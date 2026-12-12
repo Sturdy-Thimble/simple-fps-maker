@@ -27,9 +27,23 @@ interface Command {
 }
 
 type GameTab =
-  'difficulty' | 'weapons' | 'enemies' | 'powerups' | 'player' | 'hands' | 'sounds' | 'looks' | 'touch' | 'multiplayer' | 'flashlight' | 'aiming' | 'hud';
+  | 'mode'
+  | 'difficulty'
+  | 'weapons'
+  | 'enemies'
+  | 'powerups'
+  | 'player'
+  | 'hands'
+  | 'sounds'
+  | 'looks'
+  | 'touch'
+  | 'multiplayer'
+  | 'flashlight'
+  | 'aiming'
+  | 'hud';
 
 const GAME_TABS: [GameTab, string, string[]][] = [
+  ['mode', 'Game mode', ['rules', 'gore', 'paintball', 'reloading', 'classic', 'quick melee', 'loadout', 'preset', 'survival']],
   ['difficulty', 'Difficulty', ['easy', 'hard', 'medium', 'insane', 'levels']],
   ['weapons', 'Weapons', ['damage', 'ammo', 'guns', 'fire rate', 'reload', 'bows']],
   ['enemies', 'Enemies', ['health', 'speed', 'monsters', 'damage', 'aggression']],

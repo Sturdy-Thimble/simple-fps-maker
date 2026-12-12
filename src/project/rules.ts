@@ -841,6 +841,8 @@ export function normalizeRules(raw: Record<string, unknown>): GameRules {
     viewBob: Math.round(clampNum(pr.viewBob, LIMITS.viewBob, d.player.viewBob)),
     // STARTW: kept as written (a weapon id); a weapon the game no longer has is skipped when it starts.
     ...(typeof pr.startWeapon === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(pr.startWeapon) ? { startWeapon: pr.startWeapon as WeaponId } : {}),
+    // GM: the Quick Melee weapon, the same way (one the game no longer has falls back to the best one carried).
+    ...(typeof pr.meleeWeapon === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(pr.meleeWeapon) ? { meleeWeapon: pr.meleeWeapon as WeaponId } : {}),
   };
   for (const a of AMMO_TYPES) player.startAmmo[a] = Math.round(clampNum(ar[a], LIMITS.startAmmo, d.player.startAmmo[a]));
   // Own sounds and looks: only known names, pointing at an asset id (checked against the assets by the caller).

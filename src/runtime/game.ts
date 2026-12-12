@@ -184,6 +184,7 @@ import { nextGoal, type StuckRoute } from './stuckHelp';
 import { ASSIST_RANGE, assistFollow, assistScale, pickAssistTarget, type AssistPick, type AssistTarget, type AssistView } from './aimassist';
 import { assistFor, controllerOf } from '../project/controller';
 import { nextGoal as solverNextGoal } from '../project/playable/nextGoal';
+import { FALLBACK_MELEE, goreOn, meleeFor, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
 
 const TICK = PHYSICS_TICK;
 const RAIN_DROPS = 1400;
@@ -241,6 +242,8 @@ const BREATH_TIME = 3;
 const ARROW_GRAVITY = 24;
 /** Seconds between one burst and the next, holding fire (weapon library weapons that fire bursts). */
 const BURST_PAUSE = 0.25;
+/** GM Quick Melee: seconds after a quick swing (on top of the weapon's own time between swings) before the next one. */
+const QUICK_MELEE_REST = 0.25;
 /** No ammunition of any kind (for carries and saved games from before a kind existed). */
 /** An ammunition readout: the game's own kinds always, a thrown kind (rocks, javelins…) only when the player can use it or carries some. */
 export type AmmoReadout = Record<Exclude<AmmoType, ThrownAmmoType>, number> & Partial<Record<ThrownAmmoType, number>>;
@@ -324,6 +327,8 @@ export interface Actions {
   use?: boolean;
   jump?: boolean;
   reload?: boolean;
+  /** GM: Quick Melee (one swing of the close-up weapon, then the gun again). */
+  melee?: boolean;
   /** Switch to this weapon if the player has it. */
   weapon?: WeaponId;
   /** Next (1) or previous (−1) weapon the player has. */
@@ -340,10 +345,10 @@ export interface Hud {
   armor: number;
   weapon: WeaponId;
   weaponName: string;
-  /** Rounds in the magazine, or null for the knife. */
+  /** Rounds in the magazine, or null for the knife. GM Reloading off ("Classic"): all its ammunition (magazine 0, reserve null). */
   ammo: number | null;
   magazine: number;
-  /** Spare rounds for this weapon, or null for the knife. */
+  /** Spare rounds for this weapon, or null for the knife (and with Reloading off). */
   reserve: number | null;
   reloading: boolean;
   owned: WeaponId[];
@@ -948,11 +953,14 @@ export interface GameState {
   dead: boolean;
   weapon: WeaponId;
   owned: WeaponId[];
+  /** Rounds in the magazine (GM Reloading off: all the weapon's ammunition), null for a close-up weapon. */
   ammo: number | null;
   /** Spare ammunition: the game's own eight kinds, and a thrown kind (rocks, javelins…) only when a weapon the player has uses it or they carry some. */
   reserve: AmmoReadout;
   reloading: boolean;
   switching: boolean;
+  /** GM Quick Melee: the close-up weapon it swings (null: none carried, or Quick Melee off), a swing under way, and ready again. */
+  quickMelee: { weapon: WeaponId | null; swinging: boolean; ready: boolean; gun: WeaponId | null };
   shots: number;
   lastHit: Hit | null;
   /** Bullet marks on walls, floors and ceilings (a puff, sparks, dust, chips…). */
@@ -1264,6 +1272,16 @@ export class Game {
   /** A melee swing on its way (weapon library weapons): seconds until it lands. */
   /** A melee swing on its way: seconds to its next strike, and the gaps between any after it (a dual weapon's other hand). */
   private swing: { left: number; def: WeaponDef; more: number[] } | null = null;
+  /**
+   * GM Quick Melee: the close-up weapon is in hand for one swing (fired as any swing is: its damage, reach, hits, sound and
+   * pictures), then `gun` is back at once. `left`: seconds of the swing still to go; `next`: a weapon asked for meanwhile.
+   */
+  private quick: { gun: WeaponId; left: number; next?: WeaponId } | null = null;
+  private quickQueued = false;
+  /** Game time when Quick Melee can swing again (one press, one swing: no double hits). */
+  private quickReadyAt = 0;
+  /** GM Reloading off: rounds each bot has fired since its last reload pause, by weapon (bots follow the same rule). */
+  private botRounds = new WeakMap<Fighter, { w: WeaponId; n: number }>();
   /** The last few weapon sound presets played for shots (for tests). */
   private shotSounds: string[] = [];
   /** Weapon library weapons whose pictures are loaded (or loading), and how many loads are under way. */
@@ -1280,13 +1298,26 @@ export class Game {
    * The player's Disable Gore choice (Options; default off): blood and ichor show as a plain puff, falling blood as water, and
    * blood decorations (not in the way) and bleeding or flesh walls are not drawn. Only the look: damage and deaths as they are.
    */
-  noGoreOn = false;
+  // GM (owner 2026-12-12): the game's own rule (Game settings → Game mode) on top: gore off there is off for everyone.
+  get noGoreOn(): boolean {
+    return this.playerNoGore || !goreOn(this.settings);
+  }
+  set noGoreOn(v: boolean) {
+    this.playerNoGore = v;
+  }
+  private playerNoGore = false;
   /**
    * The player's Paintball Mode choice (Options; default off): shots from guns, bows, crossbows and plasma fly as blue and green
    * paint balls and splat paint. Only the look: damage, speed, spread, ammo and hits as they are; rockets, grenades and melee
-   * weapons as they are.
+   * weapons as they are. GM: the game's Paintball rule (Game settings → Game mode) turns it on for everyone.
    */
-  paintballOn = false;
+  get paintballOn(): boolean {
+    return this.playerPaintball || paintballOn(this.settings);
+  }
+  set paintballOn(v: boolean) {
+    this.playerPaintball = v;
+  }
+  private playerPaintball = false;
   /** Paintball Mode: which colour the next bullet's ball is (blue and green in turn). */
   private paintNext = 0;
   /**
@@ -1755,7 +1786,12 @@ export class Game {
     // People to talk to wear one of the same colours.
     for (const f of level.floors) for (const t of f.things) if (t.type === 'npc' && !(typeof t.props.art === 'string' && t.props.art)) colors.push(npcColor(t));
     // Weapon library weapons: only those this map places, the game starts with, or the player carries in.
-    const packIds = usedPackWeapons(level, options.settings?.weapons, [...(options.carry?.owned ?? []), ...(options.settings?.player?.startWeapon ? [options.settings.player.startWeapon] : [])]);
+    const packIds = usedPackWeapons(level, options.settings?.weapons, [
+      ...(options.carry?.owned ?? []),
+      ...(options.settings?.player?.startWeapon ? [options.settings.player.startWeapon] : []),
+      // GM: the Quick Melee weapon is carried from the start.
+      ...(options.settings?.player?.meleeWeapon ? [options.settings.player.meleeWeapon] : []),
+    ]);
     const placedSprites = mapSprites(level, Object.values(options.settings?.looks ?? {}));
     const [images, enemies, weapons, fighters, props, packSprites] = await Promise.all([
       // Built-in sprites: every kind the game shows by itself (pickups, effects…), and the decorations and documents this map places.
@@ -2289,13 +2325,19 @@ export class Game {
     // STARTW: the creator's starting weapon is always carried (on a map with its own start weapons too).
     const pick = this.settings.player.startWeapon && this.defs[this.settings.player.startWeapon] ? this.settings.player.startWeapon : undefined;
     if (pick && !owned.includes(pick)) owned.push(pick);
+    // GM Quick Melee: the creator's close-up weapon for it (Game mode → Starting loadout) is always carried. With none
+    // chosen the start stays exactly as the creator made it (a start with no close-up weapon swings the knife without
+    // carrying one: quickWeapon).
+    const m = this.settings.player.meleeWeapon;
+    if (quickMeleeOn(this.settings) && m && this.defs[m] && isMelee(m) && !owned.includes(m)) owned.push(m);
     if (!owned.length) owned.push('knife');
     const mags = {} as Record<WeaponId, number>;
     for (const w of ALL_WEAPON_IDS) mags[w] = this.defs[w].magazine;
     const reserve = {} as Record<AmmoType, number>;
     for (const a of AMMO_TYPES) reserve[a] = Math.min(AMMO_MAX[a], Math.round((this.settings.player.startAmmo[a] * this.rules.startAmmo) / 100));
-    // And ammunition for them: at least two pickups' worth each.
-    for (const w of own) {
+    // And ammunition for them: at least two pickups' worth each (GM: the creator's weapon in hand too, so a chosen bow
+    // never starts with a single arrow).
+    for (const w of pick && !own.includes(pick) ? [...own, pick] : own) {
       const a = WEAPON_AMMO[w];
       if (a) reserve[a] = Math.min(AMMO_MAX[a], Math.max(reserve[a], Math.round(((WEAPON_PICKUP_AMMO[w] ?? 0) * 2 * this.rules.startAmmo) / 100)));
     }
@@ -2335,7 +2377,7 @@ export class Game {
       owned: ALL_WEAPON_IDS.filter((w) => this.owned.has(w)),
       mags: { ...this.mags },
       reserve: { ...this.reserve },
-      weapon: this.switchTo ?? this.weapon,
+      weapon: this.held,
       ...(this.backpack > 1 ? { backpack: this.backpack } : {}),
       ...(this.flags.size ? { flags: [...this.flags] } : {}),
       ...(this.handedKeys.size ? { keys: [...this.handedKeys] } : {}),
@@ -2465,6 +2507,7 @@ export class Game {
     this.cooldown = 0;
     this.restUntil.clear();
     this.reloadLeft = 0;
+    this.dropQuick(false);
     this.dryFired = false;
     this.switchTo = null;
     this.lowered = 0;
@@ -2589,9 +2632,24 @@ export class Game {
     this.reloadQueued = true;
   }
 
+  /** GM Quick Melee (G; R3 on a controller): one swing of the close-up weapon, then the gun in hand again (see startQuick). */
+  quickMelee(): void {
+    this.quickQueued = true;
+  }
+
+  /** The weapon the player holds (or is switching to): during a quick swing, the gun that comes back after it. */
+  private get held(): WeaponId {
+    return this.switchTo ?? this.quick?.next ?? this.quick?.gun ?? this.weapon;
+  }
+
   /** Switch to a weapon the player has. Returns false if they do not have it. */
   selectWeapon(w: WeaponId): boolean {
     if (!this.owned.has(w) || this.dead) return false;
+    // A quick swing finishes first (it never lands on a lowered weapon); the weapon asked for comes up after it.
+    if (this.quick) {
+      this.quick.next = w === this.quick.gun ? undefined : w;
+      return true;
+    }
     if (w === (this.switchTo ?? this.weapon)) return true;
     this.switchTo = w;
     this.reloadLeft = 0;
@@ -2613,14 +2671,14 @@ export class Game {
   selectSlot(slot: number): boolean {
     const inSlot = ALL_WEAPON_IDS.filter((w) => this.owned.has(w) && this.defs[w].slot === slot);
     if (!inSlot.length) return false;
-    const cur = inSlot.indexOf(this.switchTo ?? this.weapon);
+    const cur = inSlot.indexOf(this.held);
     return this.selectWeapon(inSlot[(cur + 1) % inSlot.length]);
   }
 
   /** Next (1) or previous (−1) weapon the player has, in slot order. */
   cycleWeapon(dir: 1 | -1): void {
     const owned = ALL_WEAPON_IDS.filter((w) => this.owned.has(w));
-    const cur = owned.indexOf(this.switchTo ?? this.weapon);
+    const cur = owned.indexOf(this.held);
     this.selectWeapon(owned[(cur + dir + owned.length) % owned.length]);
   }
 
@@ -2685,11 +2743,12 @@ export class Game {
 
   /** Run the simulation for `seconds` straight away with fixed controls (tests). */
   simulate(input: Partial<Controls> & Actions, seconds: number): void {
-    const { use, jump, reload, weapon, cycle, lookX, lookY, ...held } = input;
+    const { use, jump, reload, melee, weapon, cycle, lookX, lookY, ...held } = input;
     Object.assign(this.controls, { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false, fire: false, aim: false, rise: 0 }, held);
     if (use) this.use();
     if (jump) this.jump();
     if (reload) this.reload();
+    if (melee) this.quickMelee();
     if (weapon) this.selectWeapon(weapon);
     if (cycle) this.cycleWeapon(cycle);
     if (lookX || lookY) this.addLook(lookX ?? 0, lookY ?? 0);
@@ -3979,7 +4038,7 @@ export class Game {
     const chance = this.rules.enemyAmmoDrops ?? 0;
     if (chance <= 0 || percentOf(id) >= chance) return null;
     const usable = this.usableAmmo().filter((a) => AMMO_THING.has(a) && this.reserve[a] < this.maxAmmo(a));
-    const held = WEAPON_AMMO[this.switchTo ?? this.weapon];
+    const held = WEAPON_AMMO[this.held];
     const a = held && usable.includes(held) ? held : usable.sort((x, y) => this.reserve[x] / this.maxAmmo(x) - this.reserve[y] / this.maxAmmo(y))[0];
     return a ? { type: AMMO_THING.get(a)!, amount: Math.max(1, Math.round(AMMO_PICKUP[a] / 2)) } : null;
   }
@@ -4712,8 +4771,12 @@ export class Game {
       const mate = this.downedNear();
       if (mate) prompt = `Revive ${mate.name}`;
     }
-    const def = this.defs[this.weapon];
-    const ammoType = WEAPON_AMMO[this.weapon];
+    // GM Quick Melee: the HUD keeps showing the gun (it is back in hand straight after the swing).
+    const hw = this.quick?.gun ?? this.weapon;
+    const def = this.defs[hw];
+    const ammoType = WEAPON_AMMO[hw];
+    // GM Reloading off ("Classic"): one count, all the ammunition it can fire (no "magazine / spare").
+    const pool = this.pooled(hw);
     // The weapon in hand may not aim (a knife just switched to, or after a quick load): then there is no aim to show.
     const wa = this.weaponAim();
     const hud: Hud = {
@@ -4721,11 +4784,11 @@ export class Game {
       prompt,
       health: this.health,
       armor: this.armor,
-      weapon: this.weapon,
+      weapon: hw,
       weaponName: def.name,
-      ammo: def.magazine ? this.mags[this.weapon] : null,
-      magazine: def.magazine,
-      reserve: ammoType ? this.reserve[ammoType] : null,
+      ammo: pool ? this.reserve[ammoType!] : def.magazine ? this.mags[hw] : null,
+      magazine: pool ? 0 : def.magazine,
+      reserve: pool ? null : ammoType ? this.reserve[ammoType] : null,
       reloading: this.reloadLeft > 0,
       owned: ALL_WEAPON_IDS.filter((w) => this.owned.has(w)),
       keys: (['red', 'blue', 'yellow'] as KeyColor[]).filter((k) => this.keys.has(k)),
@@ -4786,6 +4849,17 @@ export class Game {
         if (this.anim.i >= this.anim.frames.length) this.anim = null;
       }
     }
+    // GM Reloading off ("Classic"): a magazine's rounds (a weapon picked up, carried in, topped up) join the ammunition.
+    if (!reloadingOn(this.settings)) this.poolMagazines();
+    // GM Quick Melee: a press counts once, when it comes (never saved up for later).
+    const quickPress = this.quickQueued;
+    this.quickQueued = false;
+    // A quick swing under way: nothing else until it is done, then the gun is back in hand.
+    if (this.quick) {
+      this.quick.left -= dt;
+      if (this.quick.left <= 1e-9 && !this.swing) this.endQuick();
+      return;
+    }
     // Switching: lower the old weapon, then raise the new one.
     if (this.switchTo) {
       this.lowered = Math.min(1, this.lowered + dt / SWITCH_TIME);
@@ -4811,6 +4885,8 @@ export class Game {
       this.lowered = Math.max(0, this.lowered - dt / SWITCH_TIME);
       if (this.lowered > 0) return;
     }
+    // GM Quick Melee, the weapon up: the swing goes now (a reload under way or a bow's draw is let go for it).
+    if (quickPress && this.startQuick()) return;
     const w = this.weapon;
     const def = this.defs[w];
     const ammoType = WEAPON_AMMO[w];
@@ -4835,8 +4911,8 @@ export class Game {
     }
     if (!c.fire) this.dryFired = false;
     if (!c.fire) this.semiHeld = false;
-    if (def.magazine && this.mags[w] === 0) this.burstLeft = 0;
-    if (def.magazine && this.mags[w] === 0 && this.cooldown <= 1e-9) {
+    if (def.magazine && this.loaded(w) === 0) this.burstLeft = 0;
+    if (def.magazine && this.loaded(w) === 0 && this.cooldown <= 1e-9) {
       // An empty magazine reloads by itself once the last shot is done: from that moment, part way through this tick
       // (FXC-3: so one round a magazine fires once every 1 ÷ Shots/s + Reload seconds, as Game settings says).
       if (ammoType && this.reserve[ammoType] > 0) {
@@ -4863,7 +4939,7 @@ export class Game {
       const assisted = this.assistFire && !this.controls.fire;
       if (!c.fire) this.drawCancelled = false;
       const hold = c.fire && !(assisted && this.drawn >= 1) && !this.drawCancelled;
-      if (hold && this.cooldown <= 1e-9 && this.mags[w] > 0) {
+      if (hold && this.cooldown <= 1e-9 && this.loaded(w) > 0) {
         if (!this.drawing) {
           this.drawing = true;
           this.drawn = 0;
@@ -4898,6 +4974,108 @@ export class Game {
       this.cooldown += over;
       if (def.semi && c.fire) this.semiHeld = true;
     }
+  }
+
+  /**
+   * GM Reloading off ("Classic", Game settings → Game mode): this weapon fires straight from its ammunition, with no
+   * magazine. Not a close-up weapon, one with no kind of ammunition or one that never runs out (a Weapon Studio choice).
+   */
+  private pooled(w: WeaponId): boolean {
+    const d = this.defs[w];
+    return !!d && d.magazine > 0 && !!WEAPON_AMMO[w] && !d.infinite && !reloadingOn(this.settings);
+  }
+
+  /** Rounds this weapon can fire before it needs a reload (Reloading off: all its ammunition). */
+  private loaded(w: WeaponId): number {
+    return this.pooled(w) ? this.reserve[WEAPON_AMMO[w]!] : this.mags[w];
+  }
+
+  /** GM Reloading off: the rounds in carried weapons' magazines join their ammunition (up to the most that can be carried). */
+  private poolMagazines(): void {
+    for (const w of this.owned) {
+      if (!this.pooled(w) || !(this.mags[w] > 0)) continue;
+      const a = WEAPON_AMMO[w]!;
+      this.reserve[a] = Math.min(this.maxAmmo(a), this.reserve[a] + this.mags[w]);
+      this.mags[w] = 0;
+    }
+  }
+
+  /**
+   * GM Quick Melee: the close-up weapon it swings now: the creator's choice, else the best one carried, else the knife
+   * (a start with no close-up weapon, or deathmatch's "pistol only": the knife's swing, without carrying one).
+   */
+  private quickWeapon(): WeaponId | null {
+    const w = meleeFor(this.owned, this.settings.player.meleeWeapon) ?? FALLBACK_MELEE;
+    return this.defs[w] ? w : null;
+  }
+
+  /**
+   * GM Quick Melee, pressed with the weapon up: the close-up weapon swings once (fire(): its own damage, reach, hits,
+   * sound and pictures, as when it is in hand), then the gun comes back at once (endQuick) with its magazine, wait
+   * between shots and everything else as it was. Already holding a close-up weapon: an ordinary swing when it is ready.
+   * Not while dead, in a cutscene, swimming in deep water or before the last quick swing's rest is over.
+   */
+  private startQuick(): boolean {
+    if (!quickMeleeOn(this.settings) || this.dead || this.finished || this.swimNow || this.time < this.quickReadyAt) return false;
+    const m = this.quickWeapon();
+    if (!m) return false;
+    const def = this.defs[m];
+    if (isMelee(this.weapon)) {
+      // The swing of the weapon in hand, when it is ready (one swing at a time, never two at once).
+      if (this.cooldown > 1e-9 || this.swing) return false;
+      this.fire(this.defs[this.weapon]);
+      return true;
+    }
+    const gun = this.weapon;
+    // The gun's wait between shots goes on while the swing is made; a reload, a bow's draw, a spin-up or a burst stop.
+    if (this.cooldown > 0) this.restUntil.set(gun, this.time + this.cooldown);
+    this.reloadLeft = 0;
+    this.reloadQueued = false;
+    this.drawing = false;
+    this.drawn = 0;
+    this.drawCancelled = true;
+    this.burstLeft = 0;
+    this.spin = 0;
+    this.ejects.length = 0;
+    this.cycling = null;
+    this.aimT = 0;
+    this.weapon = m;
+    this.cooldown = 0;
+    this.swing = null;
+    feelSettleWeapon(this.kick);
+    const frames = def.frames.reduce((t, [, d]) => t + d, 0);
+    const strikes = Math.max(def.hitAt ?? 0, ...(def.moreHits ?? []));
+    const length = Math.max(frames, strikes, TICK);
+    this.quick = { gun, left: length };
+    this.fire(def);
+    this.quickReadyAt = this.time + Math.max(def.rate, length) + QUICK_MELEE_REST;
+    return true;
+  }
+
+  /** GM Quick Melee: the swing is done; the gun is in hand again at once (or the weapon asked for during it comes up). */
+  private endQuick(): void {
+    const q = this.quick;
+    if (!q) return;
+    this.quick = null;
+    this.anim = null;
+    this.swing = null;
+    this.weapon = this.owned.has(q.gun) && this.defs[q.gun] ? q.gun : (this.bestWeapon() ?? this.weapon);
+    this.cooldown = Math.max(0, (this.restUntil.get(this.weapon) ?? 0) - this.time);
+    this.restUntil.delete(this.weapon);
+    this.aimT = 0;
+    feelSettleWeapon(this.kick);
+    if (q.next && q.next !== this.weapon) this.selectWeapon(q.next);
+  }
+
+  /**
+   * GM Quick Melee: forget a swing under way. `gun`: the gun goes back in hand (a respawn that keeps the weapons); else a
+   * restart or a loaded game has just put its own weapon in hand.
+   */
+  private dropQuick(gun: boolean): void {
+    if (gun && this.quick && this.owned.has(this.quick.gun)) this.weapon = this.quick.gun;
+    this.quick = null;
+    this.quickQueued = false;
+    this.quickReadyAt = 0;
   }
 
   /** The best weapon that can still shoot (never the rocket launcher: its blast is too risky to switch to unasked). */
@@ -4937,6 +5115,8 @@ export class Game {
     const def = this.defs[this.weapon];
     const a = WEAPON_AMMO[this.weapon];
     if (!def.magazine || !a || this.mags[this.weapon] >= def.magazine || this.reserve[a] <= 0) return;
+    // GM Reloading off ("Classic"): nothing to reload, the reload key does nothing.
+    if (this.pooled(this.weapon)) return;
     // An empty magazine takes the weapon's empty reload (chambering a round as well) when it has one; a tactical
     // reload (rounds still in it) the normal one.
     this.reloadEmpty = this.mags[this.weapon] <= 0;
@@ -4960,8 +5140,12 @@ export class Game {
   /** Fire once. `drawn`: how far a bow was drawn (0 to 1; everything else fires at full strength). */
   private fire(def: WeaponDef, drawn = 1): void {
     // A Weapon Studio weapon may use several rounds a shot (the last ones still fire), or never run out.
-    if (def.magazine && !def.infinite) this.mags[def.id] = Math.max(0, this.mags[def.id] - (def.ammoPerShot ?? 1));
-    this.cooldown = def.rate;
+    // GM Reloading off ("Classic"): the round comes straight from the ammunition; a weapon that holds one round (a rocket
+    // launcher, a bow, a crossbow) still takes its reload time between shots, so it fires no faster than before.
+    const pool = this.pooled(def.id);
+    if (pool) this.reserve[WEAPON_AMMO[def.id]!] = Math.max(0, this.reserve[WEAPON_AMMO[def.id]!] - (def.ammoPerShot ?? 1));
+    else if (def.magazine && !def.infinite) this.mags[def.id] = Math.max(0, this.mags[def.id] - (def.ammoPerShot ?? 1));
+    this.cooldown = def.rate + (pool && def.magazine <= 1 ? def.reload : 0);
     if (def.burst) {
       this.burstLeft = this.burstLeft > 0 ? this.burstLeft - 1 : def.burst - 1;
       // After the last shot of a burst, a short pause before the next.
@@ -6005,7 +6189,8 @@ export class Game {
         const owned = [...this.owned].filter((w) => this.defs[w].magazine > 0 && WEAPON_AMMO[w]);
         // Rocks, javelins… only for the thrown weapons the player has.
         const kinds = AMMO_TYPES.filter((t) => !THROWN_AMMO.includes(t) || owned.some((w) => WEAPON_AMMO[w] === t));
-        const short = kinds.some((t) => this.reserve[t] < this.maxAmmo(t)) || owned.some((w) => this.mags[w] < this.defs[w].magazine);
+        // (GM Reloading off: no magazines to fill, only the ammunition.)
+        const short = kinds.some((t) => this.reserve[t] < this.maxAmmo(t)) || owned.some((w) => !this.pooled(w) && this.mags[w] < this.defs[w].magazine);
         if (!short) return false; // all full: leave it for later
         if (dry) return true;
         for (const t of kinds) this.reserve[t] = Math.max(this.reserve[t], this.maxAmmo(t));
@@ -8808,6 +8993,7 @@ export class Game {
     if (!this.dead || !this.match) return;
     const keep = this.mode === 'coop' && this.match.settings.coop.keepWeapons;
     const kit = this.freshKit();
+    this.dropQuick(true);
     const p = this.player;
     this.placeAt(this.me, this.respawnSpot(this.me));
     this.protect(this.me);
@@ -8846,9 +9032,26 @@ export class Game {
     this.updateHud();
   }
 
-  /** A shot from a bot (the host works out what it hits). */
-  private botFire(f: Fighter, w: WeaponId, yaw: number, pitch: number): void {
+  /**
+   * GM: bots follow the game's Reloading rule too: seconds a bot waits after this shot to reload (0: none). Reloading on:
+   * after a magazine's rounds, the weapon's reload time; off ("Classic"): never, except that a weapon holding one round
+   * (a rocket launcher, a bow) keeps its reload time between shots, as the player's does.
+   */
+  private botReload(f: Fighter, w: WeaponId): number {
     const def = this.defs[w];
+    if (!def || !def.magazine || !WEAPON_AMMO[w] || def.infinite) return 0;
+    if (def.magazine <= 1) return def.reload;
+    if (!reloadingOn(this.settings)) return 0;
+    const was = this.botRounds.get(f);
+    const n = (was && was.w === w ? was.n : 0) + 1;
+    this.botRounds.set(f, { w, n: n >= def.magazine ? 0 : n });
+    return n >= def.magazine ? def.reload : 0;
+  }
+
+  /** A shot from a bot (the host works out what it hits). Returns the seconds it waits to reload after it (GM, botReload). */
+  private botFire(f: Fighter, w: WeaponId, yaw: number, pitch: number): number {
+    const def = this.defs[w];
+    const wait = this.botReload(f, w);
     f.shotAge = 0;
     f.shots++;
     f.safeUntil = 0;
@@ -8857,12 +9060,13 @@ export class Game {
     const eye = { x: f.p.x, y: f.p.y, z: f.p.eyeZ };
     if (def.projectile) {
       this.rockets.push(this.makeShot(def, f.slot, eye, this.aim(yaw, pitch), 1, 1));
-      return;
+      return wait;
     }
     for (let i = 0; i < def.pellets; i++) {
       const d = this.aim(yaw + (this.rand() * 2 - 1) * def.spread, pitch + (this.rand() * 2 - 1) * def.spread * 0.6);
       this.resolveShot(f, def, eye, d);
     }
+    return wait;
   }
 
   /** Items, rockets and starts as bots see them. */
@@ -10941,7 +11145,7 @@ export class Game {
       owned: [...this.owned],
       mags: { ...this.mags },
       reserve: { ...this.reserve },
-      weapon: this.switchTo ?? this.weapon,
+      weapon: this.held,
       keys: [...this.keys],
       backpack: this.backpack,
       // (PWR: -1 until the end of the round, -2 for the entire game.)
@@ -11017,6 +11221,7 @@ export class Game {
     this.mags = { ...save.mags };
     this.reserve = { ...noAmmo(), ...save.reserve };
     this.weapon = this.defs[save.weapon] ? save.weapon : (this.owned.values().next().value ?? 'knife');
+    this.dropQuick(false);
     this.needWeapons(this.owned);
     this.keys = new Set(save.keys);
     this.backpack = save.backpack;
@@ -11427,6 +11632,7 @@ export class Game {
     this.hazardTimer = 0;
     this.hazardNow = null;
     this.resetWater();
+    this.dropQuick(true);
     this.switchTo = null;
     this.lowered = 0;
     this.anim = null;
@@ -11865,10 +12071,16 @@ export class Game {
       dead: this.dead,
       weapon: this.weapon,
       owned: ALL_WEAPON_IDS.filter((w) => this.owned.has(w)),
-      ammo: this.defs[this.weapon].magazine ? this.mags[this.weapon] : null,
+      ammo: this.defs[this.weapon].magazine ? this.loaded(this.weapon) : null,
       reserve: this.shownAmmo((a) => this.reserve[a]),
       reloading: this.reloadLeft > 0,
       switching: this.switchTo !== null || this.lowered > 0,
+      quickMelee: {
+        weapon: quickMeleeOn(this.settings) ? this.quickWeapon() : null,
+        swinging: !!this.quick,
+        ready: !this.quick && this.time >= this.quickReadyAt,
+        gun: this.quick?.gun ?? null,
+      },
       shots: this.shots,
       lastHit: this.lastHit,
       puffs: this.effects.filter((e) => SURFACE_IMPACTS.has(e.kind)).length,

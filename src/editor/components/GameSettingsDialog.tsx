@@ -58,9 +58,24 @@ import { AimingTab } from './AimingTab';
 import { HudTab } from './HudTab';
 import { EndlessTab } from './EndlessTab';
 import { ProjectRespawnChoice } from './CheckpointPanel';
+import { GameModeTab } from './GameModeTab';
 
 type Tab =
-  'difficulty' | 'weapons' | 'enemies' | 'powerups' | 'player' | 'hands' | 'sounds' | 'looks' | 'touch' | 'multiplayer' | 'flashlight' | 'aiming' | 'hud' | 'endless';
+  | 'mode'
+  | 'difficulty'
+  | 'weapons'
+  | 'enemies'
+  | 'powerups'
+  | 'player'
+  | 'hands'
+  | 'sounds'
+  | 'looks'
+  | 'touch'
+  | 'multiplayer'
+  | 'flashlight'
+  | 'aiming'
+  | 'hud'
+  | 'endless';
 
 /** Tabs that "just the basics" (Settings) leaves out. */
 // Aiming is not here: it is on for new games, so beginners can see it and turn it off.
@@ -481,6 +496,8 @@ export function GameSettingsDialog({ tab: first }: { tab?: Tab }) {
         testId="game-settings-tabs"
         options={(
           [
+            // GM (owner, 2026-12-12): the game's rules in one place, first.
+            { value: 'mode', label: 'Game mode' },
             { value: 'difficulty', label: 'Difficulty' },
             { value: 'weapons', label: 'Weapons' },
             { value: 'enemies', label: 'Enemies' },
@@ -1145,6 +1162,7 @@ export function GameSettingsDialog({ tab: first }: { tab?: Tab }) {
           </button>
         </div>
       )}
+      {tab === 'mode' && <GameModeTab settings={settings} onTab={setTab} />}
       {tab === 'powerups' && <PowerupsTab settings={settings} />}
       {tab === 'hands' && <HandsTab settings={settings} />}
       {tab === 'sounds' && <SoundsTab settings={settings} />}

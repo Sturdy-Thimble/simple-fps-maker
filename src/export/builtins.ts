@@ -106,6 +106,11 @@ export function usedBuiltins(project: Project): UsedBuiltins {
   for (const w of start.length ? start : ['knife']) u.weapons.add(w);
   // STARTW: the starting weapon is always carried.
   if (settings.player?.startWeapon) u.weapons.add(settings.player.startWeapon);
+  // GM Quick Melee: its weapon is always carried (the knife when the start has no close-up weapon).
+  if (settings.quickMelee !== false) {
+    u.weapons.add('knife');
+    if (settings.player?.meleeWeapon) u.weapons.add(settings.player.meleeWeapon);
+  }
   // Only the multiplayer modes the game shows (on, offered, and with a map for them: spec 1 §6.1) need their pictures.
   const offered = (m: MatchMode) => !!multiplayer?.enabled && multiplayer.modes?.[m] !== false && project.levels.some((l) => mapTypesOf(l)[m]);
   if (MATCH_MODES.some(offered)) u.fighters = true;

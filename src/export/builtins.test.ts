@@ -120,8 +120,12 @@ describe('usedBuiltins (GEN-7)', () => {
     expect([...u.creatures].sort()).toEqual(['brown_bear', 'ppl_scientist', 'soldier', 'zombie']);
     expect(u.props.has(prop)).toBe(true);
     for (const s of [decoration, effect, 'doc_folder', 'artifact_orb', 'pickup_health']) expect(u.sprites.has(s), s).toBe(true);
-    // Weapons: pickups on any map, story and dialogue gifts, start weapons; never one nothing gives.
-    expect([...u.weapons].sort()).toEqual(['minigun', 'plasma', 'rifle', 'shotgun', 'sniper']);
+    // Weapons: pickups on any map, story and dialogue gifts, start weapons; never one nothing gives. GM: the knife too,
+    // which Quick Melee (on unless the game turns it off) swings when the player carries no close-up weapon.
+    expect([...u.weapons].sort()).toEqual(['knife', 'minigun', 'plasma', 'rifle', 'shotgun', 'sniper']);
+    expect([...usedBuiltins({ ...p, settings: { ...p.settings, quickMelee: false } }).weapons].sort()).toEqual(['minigun', 'plasma', 'rifle', 'shotgun', 'sniper']);
+    // And its chosen close-up weapon, carried from the start.
+    expect(usedBuiltins({ ...p, settings: { ...p.settings, player: { ...p.settings.player, meleeWeapon: 'axe' } } }).weapons.has('axe')).toBe(true);
     expect(u.fighters).toBe(true);
 
     // The pictures left out: none the game uses, and the ones it does not.
@@ -135,11 +139,15 @@ describe('usedBuiltins (GEN-7)', () => {
       FIGHTER_SHEET_URL,
       // Every picture of each weapon the game gives (the player's hands are drawn in them).
       ...['shotgun', 'minigun', 'plasma', 'rifle', 'sniper'].flatMap(framesOf),
+      // GM: the knife Quick Melee swings (no close-up weapon is carried here).
+      ...framesOf('knife'),
       ...[...u.textures, ...u.sprites].map((id) => BUILTIN_TEXTURES.find((t) => t.id === id)?.url ?? BUILTIN_SPRITES.find((s) => s.id === id)!.url),
     ];
     for (const url of kept) expect(unused.has(url), url).toBe(false);
-    for (const url of [...framesOf('rocket'), ...framesOf('knife'), enemySheetUrl(ENEMY_SHEETS.boss.file), getCreature('black_bear')!.url])
-      expect(unused.has(url), url).toBe(true);
+    for (const url of [...framesOf('rocket'), enemySheetUrl(ENEMY_SHEETS.boss.file), getCreature('black_bear')!.url]) expect(unused.has(url), url).toBe(true);
+    // Quick Melee off: nothing gives the knife, so its pictures are left out.
+    const noQuick = unusedPictures({ ...p, settings: { ...p.settings, quickMelee: false } });
+    for (const url of framesOf('knife')) expect(noQuick.has(url), url).toBe(true);
     expect([...unused.values()].some((k) => k.startsWith('texture:'))).toBe(true);
     expect([...unused.values()].some((k) => k.startsWith('prop:'))).toBe(true);
   });

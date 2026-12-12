@@ -984,7 +984,7 @@ function TitleScreen({
           <div className="play-options title-options" data-testid="title-options-panel">
             <LookSensitivity />
             <SoundOptions hasMusic={true} />
-            <BobOption />
+            <BobOption game={project.settings} />
             <TouchOptions
               touch={touch}
               onTouch={(on) => {

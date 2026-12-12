@@ -646,6 +646,11 @@ export function normalizeProject(raw: unknown): NormalizeResult {
       ...(settingsRaw.checkpointRespawn === 'persistent' ? { checkpointRespawn: 'persistent' as const } : {}),
       // Shots kick the view: on unless turned off (only "off" is kept; older projects: on, with each weapon's own recoil).
       ...(settingsRaw.viewKick === false ? { viewKick: false } : {}),
+      // GM (Game settings → Game mode): only what differs from how every older project plays is kept.
+      ...(settingsRaw.gore === false ? { gore: false } : {}),
+      ...(settingsRaw.paintball === true ? { paintball: true } : {}),
+      ...(settingsRaw.reloading === false ? { reloading: false } : {}),
+      ...(settingsRaw.quickMelee === false ? { quickMelee: false } : {}),
       // Environmental audio: kept only what the creator set (missing: all automatic, as projects saved before it).
       ...((a) => (a ? { audio: a } : {}))(normalizeAudioSettings(settingsRaw.audio)),
     },

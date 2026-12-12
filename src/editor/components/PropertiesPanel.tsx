@@ -961,6 +961,10 @@ function LevelProps({ level, floor }: { level: Level; floor: Floor }) {
             testId="prop-allow-jump"
           />
         </Field>
+        {/* GM (owner, 2026-12-12): the game's rules in one place. */}
+        <button className="btn btn-block" data-testid="open-game-mode" onClick={() => store.openDialog({ kind: 'game-settings', tab: 'mode' })}>
+          <Settings2 size={14} /> Game mode: rules, loadout, reloading…
+        </button>
         <button className="btn btn-block" data-testid="open-game-settings" onClick={() => store.openDialog({ kind: 'game-settings' })}>
           <Settings2 size={14} /> Difficulty, weapons and enemies…
         </button>

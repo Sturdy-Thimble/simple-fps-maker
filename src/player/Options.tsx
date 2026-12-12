@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CROSSHAIRS } from '../project/hud';
+import { goreOn, paintballOn } from '../project/gameMode';
+import type { GameSettings } from '../project/types';
 import {
   BUTTON_NAMES,
   DEFAULT_BUTTONS,
@@ -322,6 +324,7 @@ function Switch({
   testId,
   onChange,
   hint,
+  disabled = false,
 }: {
   icon?: React.ReactNode;
   label: string;
@@ -330,12 +333,14 @@ function Switch({
   onChange: (v: boolean) => void;
   /** A short line under it saying what it does. */
   hint?: string;
+  /** Shown but not changeable (the game sets it). */
+  disabled?: boolean;
 }) {
   const sw = (
     <label className="play-option">
       {icon}
       <span>{label}</span>
-      <input type="checkbox" checked={checked} data-testid={testId} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} data-testid={testId} onChange={(e) => onChange(e.target.checked)} />
       <span className="play-switch" aria-hidden />
     </label>
   );
@@ -645,8 +650,14 @@ export function TextOptions() {
   );
 }
 
-export function BobOption() {
+/**
+ * GM (owner 2026-12-12): `game` is the game's own rules (Game settings → Game mode). Gore turned off there, or Paintball
+ * turned on there, is so for every player: the switch shows it, ticked and locked, and says why.
+ */
+export function BobOption({ game }: { game?: Pick<GameSettings, 'gore' | 'paintball'> } = {}) {
   const p = usePrefs();
+  const goreOff = !!game && !goreOn(game);
+  const paintForced = !!game && paintballOn(game);
   return (
     <>
       <label className="play-option">
@@ -665,16 +676,18 @@ export function BobOption() {
       <Switch
         icon={<ShieldCheck size={15} />}
         label="Disable Gore"
-        hint="Removes blood and gore-related visual effects."
-        checked={p.noGore}
+        hint={goreOff ? 'This game has blood and gore turned off for everyone.' : 'Removes blood and gore-related visual effects.'}
+        checked={p.noGore || goreOff}
+        disabled={goreOff}
         testId="play-no-gore"
         onChange={(v) => setPrefs({ noGore: v })}
       />
       <Switch
         icon={<Palette size={15} />}
         label="Paintball Mode"
-        hint="Replaces conventional ranged ammunition with blue and green paintballs."
-        checked={p.paintball}
+        hint={paintForced ? 'This game is played with paintballs by everyone.' : 'Replaces conventional ranged ammunition with blue and green paintballs.'}
+        checked={p.paintball || paintForced}
+        disabled={paintForced}
         testId="play-paintball"
         onChange={(v) => setPrefs({ paintball: v })}
       />

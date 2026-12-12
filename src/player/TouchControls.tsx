@@ -8,7 +8,7 @@
  * TouchLayoutEditor lets the creator (Game settings) or the player (options)
  * move the controls by dragging them and change the other settings.
  */
-import { ArrowUpFromLine, Crosshair, Flashlight, FlashlightOff, Focus, Hand, Map as MapIcon, Pause, RefreshCw, Repeat, RotateCcw } from 'lucide-react';
+import { ArrowUpFromLine, Crosshair, Flashlight, FlashlightOff, Focus, Hand, Map as MapIcon, Pause, RefreshCw, Repeat, RotateCcw, Sword } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ALL_WEAPON_IDS } from '../project/rules';
 import { DEFAULT_TOUCH_POSITIONS, defaultTouchLayout, stickInput, touchPosition, type TouchButton, type TouchLayout } from '../project/touch';
@@ -19,7 +19,7 @@ import { WEAPONS } from '../runtime/weapons';
 
 /** The stick's reach in pixels at size 1. */
 const REACH = 52;
-const BASE: Record<TouchButton, number> = { stick: 120, fire: 98, jump: 66, use: 60, reload: 54, switch: 52, weapons: 40, pause: 44, light: 50, aim: 58 };
+const BASE: Record<TouchButton, number> = { stick: 120, fire: 98, jump: 66, use: 60, reload: 54, switch: 52, weapons: 40, pause: 44, light: 50, aim: 58, melee: 52 };
 
 export function vibrate(layout: TouchLayout, ms: number): void {
   if (layout.haptics && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -54,6 +54,7 @@ const ICON: Record<Exclude<TouchButton, 'stick' | 'weapons'>, (size: number) => 
   pause: (s) => <Pause size={s * 0.42} />,
   light: (s) => <Flashlight size={s * 0.4} />,
   aim: (s) => <Focus size={s * 0.42} />,
+  melee: (s) => <Sword size={s * 0.4} />,
 };
 
 export function TouchControls({
@@ -66,6 +67,7 @@ export function TouchControls({
   onMap,
   torch,
   aim,
+  melee = false,
 }: {
   game: React.RefObject<Game | null>;
   layout: TouchLayout;
@@ -79,6 +81,8 @@ export function TouchControls({
   torch?: { on: boolean } | null;
   /** Aiming, when the weapon in hand can aim: hold the button (or tap it, when the game toggles aiming). */
   aim?: { can: boolean; on: boolean } | null;
+  /** GM: the game has Quick Melee and the player carries a close-up weapon for it. */
+  melee?: boolean;
 }) {
   const [stick, setStick] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const [firing, setFiring] = useState(false);
@@ -226,6 +230,7 @@ export function TouchControls({
       {btn('use', 'Use: doors, switches and reading', (g) => g.use())}
       {btn('reload', 'Reload', (g) => g.reload())}
       {btn('switch', 'Next weapon', (g) => g.cycleWeapon(1))}
+      {melee && btn('melee', 'Quick melee', (g) => g.quickMelee())}
       {aim?.can && (
         <button
           className={`touch-btn aim${aim.on ? ' on' : ''}`}
@@ -338,6 +343,7 @@ const EDITABLE: { id: TouchButton; name: string }[] = [
   { id: 'pause', name: 'Pause' },
   { id: 'light', name: 'Light' },
   { id: 'aim', name: 'Aim' },
+  { id: 'melee', name: 'Melee' },
 ];
 
 function Slider({

@@ -1117,6 +1117,9 @@ export function Session(props: SessionProps) {
         case 'reload':
           g.reload();
           return;
+        case 'melee':
+          g.quickMelee();
+          return;
         case 'flashlight':
           g.toggleFlashlight();
           return;
@@ -1566,10 +1569,13 @@ export function Session(props: SessionProps) {
               ) : (
                 <>
                   <HudNumber value={hud.ammo} pixel={pixel} className={hud.ammo === 0 ? 'empty' : ''} />
-                  <span className={`dim${hud.reserve === 0 ? ' empty' : ''}`} data-testid="play-reserve">
-                    {' '}
-                    {pixel ? <HudNumber value={`/${hud.reserve}`} pixel /> : <>/ {hud.reserve}</>}
-                  </span>
+                  {/* GM Reloading off ("Classic"): the one count, no spare. */}
+                  {hud.reserve !== null && (
+                    <span className={`dim${hud.reserve === 0 ? ' empty' : ''}`} data-testid="play-reserve">
+                      {' '}
+                      {pixel ? <HudNumber value={`/${hud.reserve}`} pixel /> : <>/ {hud.reserve}</>}
+                    </span>
+                  )}
                 </>
               )}
             </div>
@@ -1587,7 +1593,16 @@ export function Session(props: SessionProps) {
             </div>
           )}
           {hint && !paused && !touch && !done && !held && (
-            <ControlsHint keys={bindingsOf(prefsNow)} allowJump={allowJump} match={!!match} torch={!!hud.torch} pad={!!pad || !ownsKeys} aim={hud.canAim} buttons={pads.current!.settings.buttons} />
+            <ControlsHint
+              keys={bindingsOf(prefsNow)}
+              allowJump={allowJump}
+              match={!!match}
+              torch={!!hud.torch}
+              pad={!!pad || !ownsKeys}
+              aim={hud.canAim}
+              melee={settings.quickMelee !== false}
+              buttons={pads.current!.settings.buttons}
+            />
           )}
           <button
             className="play-pause-btn"
@@ -1614,6 +1629,7 @@ export function Session(props: SessionProps) {
               onMap={() => setMapOpen((o) => !o)}
               torch={hud.torch}
               aim={hud.canAim ? { can: true, on: (hud.aim?.t ?? 0) > 0 } : null}
+              melee={settings.quickMelee !== false}
             />
           )}
           {done && (
@@ -1893,7 +1909,7 @@ export function Session(props: SessionProps) {
                   </label>
                   <SoundOptions hasMusic={hasMusic} />
                   <TextOptions />
-                  <BobOption />
+                  <BobOption game={settings} />
                   <TouchOptions touch={touch} onTouch={setTouch} canChange={canChangeTouch} onLayout={() => setOverlayNow({ kind: 'layout' })} />
                   <KeyboardOptions allowJump={allowJump} />
                   {pad ? (
@@ -2072,6 +2088,7 @@ function ControlsHint({
   torch,
   pad,
   aim,
+  melee = false,
   buttons,
 }: {
   keys: KeyBindings;
@@ -2080,6 +2097,8 @@ function ControlsHint({
   torch: boolean;
   pad: boolean;
   aim: boolean;
+  /** GM: the game has Quick Melee. */
+  melee?: boolean;
   /** The controller's buttons (the player can set them: More controller settings). */
   buttons: Record<PadAction, number>;
 }) {
@@ -2089,7 +2108,8 @@ function ControlsHint({
       <div className="play-hint" data-testid="play-hint">
         Controller: <kbd>L stick</kbd> move · <kbd>R stick</kbd> look · {b('fire')} shoot ·{' '}
         {aim && <>{b('aim')} aim · </>}
-        {b('jump')} jump · {b('use')} use · {b('reload')} reload · {b('next')} weapon ·{' '}
+        {b('jump')} jump · {b('use')} use · {b('reload')} reload · {melee && <>{b('melee')} quick melee · </>}
+        {b('next')} weapon ·{' '}
         {torch && <>{b('light')} flashlight · </>}
         <kbd>Start</kbd> pause
       </div>
@@ -2127,6 +2147,11 @@ function ControlsHint({
     <>
       <K k={keys.reload} /> reload
     </>,
+    melee && keys.melee.length > 0 && (
+      <>
+        <K k={keys.melee} /> quick melee
+      </>
+    ),
     <>
       <kbd>1</kbd>–<kbd>0</kbd> weapons
     </>,

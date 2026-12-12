@@ -159,7 +159,8 @@ import { HAZARDS, POWERS, POWER_DURATIONS, isDuration, isTimed } from '../projec
 import { GLOVES, HAND_FINISHES, SKINS, SLEEVES, normalizeHands, rgbToHex, type HandSettings } from '../project/hands';
 import { currentAngle, type WaterPatch } from '../project/water';
 import { PLACEABLE, isEnemy, isSwitch, isThingType, isWallThing, thingInfo, type WeaponId } from '../project/things';
-import { AMMO_NAMES, DIFFICULTIES, WEAPON_AMMO, WEAPON_IDS, isWeapon, weaponSettingsOf, withWeaponSettings } from '../project/rules';
+import { AMMO_NAMES, DIFFICULTIES, WEAPON_AMMO, WEAPON_IDS, isMelee, isWeapon, weaponSettingsOf, withWeaponSettings } from '../project/rules';
+import { goreOn, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
 import { LEFT_OUT_WEAPONS, PACK_WEAPON_LIST, findPackWeapons, getPackWeapon, type PackWeaponKind } from '../assets/weaponPacks';
 import { renameSettingsPatch, thingTypeId, weaponId } from '../assets/renamed';
 import { AIM_STYLES } from '../project/aiming';
@@ -323,6 +324,11 @@ const SETTINGS_KEYS = [
   'preventResourceSoftlocks',
   'checkpointRespawn',
   'viewKick',
+  // GM (Game settings → Game mode): the game's rules.
+  'gore',
+  'paintball',
+  'reloading',
+  'quickMelee',
 ] as const;
 const ACTION_KINDS = [
   'sequence',
@@ -1683,6 +1689,11 @@ const api = {
       checkpointRespawn: s.checkpointRespawn === 'persistent' ? ('persistent' as const) : ('normal' as const),
       // Shots kick the view: on unless turned off (the project stores only "off").
       viewKick: s.viewKick !== false,
+      // GM (Game mode): blood and gore, Paintball for everyone, reloading, Quick Melee (stored only when not as before).
+      gore: goreOn(s),
+      paintball: paintballOn(s),
+      reloading: reloadingOn(s),
+      quickMelee: quickMeleeOn(s),
     };
   },
   /** Change game settings, e.g. setGameSettings({ enemies: { zombie: { health: 10 } } }). Missing parts stay as they are. */
@@ -1736,6 +1747,11 @@ const api = {
     if (settings.preventResourceSoftlocks !== true) delete settings.preventResourceSoftlocks;
     if (settings.checkpointRespawn !== 'persistent') delete settings.checkpointRespawn;
     if (settings.viewKick !== false) delete settings.viewKick;
+    // GM: the Game mode rules, stored only when not as every older project plays (as the loader keeps them).
+    if (settings.gore !== false) delete settings.gore;
+    if (settings.paintball !== true) delete settings.paintball;
+    if (settings.reloading !== false) delete settings.reloading;
+    if (settings.quickMelee !== false) delete settings.quickMelee;
     store.updateGameSettings('Change game settings', (s) => (JSON.stringify(s) === JSON.stringify(settings) ? s : settings));
   },
   /** The game's HUD: its style, crosshair, which helpers it shows, the boss bar's look and the end credits. */
@@ -3874,6 +3890,12 @@ function checkSettings(patch: Record<string, unknown>, base: GameSettings): void
           if (sub !== null && !isWeapon(sub)) bad(`setGameSettings: player.startWeapon must be a weapon id (sfm.weapons()) or null (automatic), not ${shown(sub)}.`);
           continue;
         }
+        // GM: the close-up weapon Quick Melee swings (absent until one is chosen); null: automatic again.
+        if (path === 'player' && k === 'meleeWeapon') {
+          if (sub !== null && (!isWeapon(sub) || !isMelee(sub as WeaponId)))
+            bad(`setGameSettings: player.meleeWeapon must be a close-up weapon's id (a knife, sword, axe…) or null (automatic), not ${shown(sub)}.`);
+          continue;
+        }
         if (!(k in have)) {
           if (generic === 'weapons.*' && (k === 'archery' || k === 'aim')) {
             if (!isObject(sub)) bad(`setGameSettings: ${path}.${k} must be an object.`);
@@ -3903,6 +3925,8 @@ function checkSettings(patch: Record<string, unknown>, base: GameSettings): void
   const p = patch as DeepPartial<GameSettings>;
   if (p.stuckHelp !== undefined && typeof p.stuckHelp !== 'boolean') bad(`setGameSettings: stuckHelp must be true or false, not ${shown(p.stuckHelp)}.`);
   if (p.viewKick !== undefined && typeof p.viewKick !== 'boolean') bad(`setGameSettings: viewKick must be true or false, not ${shown(p.viewKick)}.`);
+  for (const k of ['gore', 'paintball', 'reloading', 'quickMelee'] as const)
+    if (p[k] !== undefined && typeof p[k] !== 'boolean') bad(`setGameSettings: ${k} must be true or false, not ${shown(p[k])}.`);
   if (p.preventResourceSoftlocks !== undefined && typeof p.preventResourceSoftlocks !== 'boolean')
     bad(`setGameSettings: preventResourceSoftlocks must be true or false, not ${shown(p.preventResourceSoftlocks)}.`);
   if (p.checkpointRespawn !== undefined && p.checkpointRespawn !== 'normal' && p.checkpointRespawn !== 'persistent')

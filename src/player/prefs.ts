@@ -38,6 +38,7 @@ export type GameAction =
   | 'down'
   | 'use'
   | 'reload'
+  | 'melee'
   | 'flashlight'
   | 'nextWeapon'
   | 'map'
@@ -60,6 +61,7 @@ export const GAME_ACTIONS: readonly { id: GameAction; name: string }[] = [
   { id: 'down', name: 'Swim down' },
   { id: 'use', name: 'Use, open, read' },
   { id: 'reload', name: 'Reload' },
+  { id: 'melee', name: 'Quick melee' },
   { id: 'flashlight', name: 'Flashlight' },
   { id: 'nextWeapon', name: 'Next weapon' },
   { id: 'map', name: 'Map' },
@@ -88,6 +90,8 @@ export function schemeKeys(scheme: ControlScheme): KeyBindings {
     down: ['KeyC'],
     use: ['KeyE'],
     reload: ['KeyR'],
+    // GM (owner 2026-12-12): Quick Melee, on a key no other action uses in either layout.
+    melee: ['KeyG'],
     flashlight: ['KeyF'],
     nextWeapon: ['KeyT'],
     map: ['Tab', 'KeyM'],
@@ -102,6 +106,10 @@ export function bindingsOf(p: Pick<PlayerPrefs, 'scheme' | 'keys'>): KeyBindings
   if (!p.keys) return base;
   const out = { ...base };
   for (const a of GAME_ACTIONS) if (p.keys[a.id]) out[a.id] = [...p.keys[a.id]!];
+  // GM: an action the player's keys do not name yet (one added since, such as Quick melee's G) never takes a key they gave
+  // to another action: theirs stays as they set it, and the new action waits for a key of its own.
+  const own = new Set(GAME_ACTIONS.flatMap((a) => p.keys![a.id] ?? []));
+  for (const a of GAME_ACTIONS) if (!p.keys[a.id]) out[a.id] = out[a.id].filter((c) => !own.has(c));
   return out;
 }
 

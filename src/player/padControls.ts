@@ -25,7 +25,7 @@ export const PAD_GAME_CONTROLS: readonly PadControl[] = [
   { button: 'Y [Triangle], RB [R1] or D-pad right', does: 'Next weapon' },
   { button: 'LB [L1] or D-pad left', does: 'Previous weapon' },
   { button: 'D-pad up', does: 'Flashlight' },
-  { button: 'Right stick click [R3]', does: 'In deep water: swim down' },
+  { button: 'Right stick click [R3]', does: 'Quick melee (in deep water: swim down)' },
   { button: 'Start [Options]', does: 'Pause (split-screen: pauses everyone)' },
   { button: 'View / Back [Share]', does: 'Scores in multiplayer, the map on your own' },
 ];
@@ -40,17 +40,20 @@ const ACTION_DOES: Readonly<Record<PadAction, string>> = {
   next: 'Next weapon',
   prev: 'Previous weapon',
   light: 'Flashlight',
+  melee: 'Quick melee',
 };
 
 /** The playing list with the player's own buttons (Options → More controller settings); the standard buttons give PAD_GAME_CONTROLS. */
 export function padGameControls(buttons: Record<PadAction, number>): readonly PadControl[] {
   if ((Object.keys(DEFAULT_BUTTONS) as PadAction[]).every((a) => buttons[a] === DEFAULT_BUTTONS[a])) return PAD_GAME_CONTROLS;
-  const order: PadAction[] = ['fire', 'aim', 'jump', 'use', 'reload', 'next', 'prev', 'light'];
+  const order: PadAction[] = ['fire', 'aim', 'jump', 'use', 'reload', 'next', 'prev', 'light', 'melee'];
   return [
     PAD_GAME_CONTROLS[0],
     PAD_GAME_CONTROLS[1],
     ...order.map((a) => ({ button: buttonsFor(buttons, a).map((b) => BUTTON_NAMES[b]).join(' or '), does: ACTION_DOES[a] })),
-    ...PAD_GAME_CONTROLS.slice(-3),
+    // R3 always swims down in deep water, whatever else it is set to.
+    { button: 'Right stick click [R3]', does: 'In deep water: swim down' },
+    ...PAD_GAME_CONTROLS.slice(-2),
   ];
 }
 
