@@ -182,7 +182,7 @@ import type { EnvPrefs } from '../runtime/envaudio';
 import { SKIES } from '../project/skies';
 import { DEFAULT_TEXTURES } from '../project/defaults';
 import { cannotAddFloor } from '../project/maps';
-import { MOODS, MUSIC_GENRES, MUSIC_LIBRARY, cleanRecipe, variation, type GenreId, type MoodId, type MusicRecipe } from '../music';
+import { ALL_MUSIC_GENRES, MOODS, MUSIC_GENRES, MUSIC_LIBRARY, cleanRecipe, variation, type GenreId, type MoodId, type MusicRecipe } from '../music';
 import { isMadeMusic, libraryTrack } from '../project/music';
 import type { ToolId } from '../editor/types';
 import {
@@ -1866,9 +1866,13 @@ const api = {
       tags: [...t.tags],
     }));
   },
-  /** The moods and styles makeMusic takes, each with what it sounds like. */
+  /**
+   * The moods and styles makeMusic takes, each with what it sounds like. genres: the first nine (the built-in tunes are
+   * grouped by them); added (MX): the styles added since (chiptune, synthwave, techno, metal, trap, orchestral...).
+   */
   musicStyles() {
-    return { moods: clone([...MOODS]), genres: clone([...MUSIC_GENRES]) };
+    const first = new Set(MUSIC_GENRES.map((g) => g.id));
+    return { moods: clone([...MOODS]), genres: clone([...MUSIC_GENRES]), added: clone(ALL_MUSIC_GENRES.filter((g) => !first.has(g.id))) };
   },
   /**
    * Make a tune and add it to the project's music (one undo step). Start from nothing, a built-in
@@ -1892,7 +1896,7 @@ const api = {
       ...(opts.energy !== undefined ? { intensity: opts.energy / 100 } : {}),
       ...(opts.tempo !== undefined ? { tempo: opts.tempo } : {}),
       ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
-      name: opts.name?.trim() || base.name || `${MUSIC_GENRES.find((g) => g.id === genre)?.name} (${MOODS.find((m) => m.id === mood)?.name.toLowerCase()})`,
+      name: opts.name?.trim() || base.name || `${ALL_MUSIC_GENRES.find((g) => g.id === genre)?.name ?? genre} (${MOODS.find((m) => m.id === mood)?.name.toLowerCase()})`,
     });
     return store.addMadeMusic(recipe, recipe.name) ?? bad('makeMusic: open a project first.');
   },

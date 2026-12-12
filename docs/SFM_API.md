@@ -2408,7 +2408,7 @@ Make a tune and add it to the project's music (one undo step): from nothing, fro
 | `opts` | `{ … }` | `{}` | What the tune is like. Anything left out comes from "from", or is chosen for you. |
 | `opts.from` | `string` | optional | A built-in tune id (sfm.musicLibrary()) or one of the project's tunes to start from. |
 | `opts.mood` | `'dread' \| 'tense' \| 'eerie' \| 'sad' \| 'calm' \| 'heroic' \| 'driving' \| 'frantic' \| 'mysterious' \| 'triumphant'` | `'tense'` | How it feels. |
-| `opts.genre` | `'horror' \| 'industrial' \| 'action' \| 'military' \| 'scifi' \| 'retro' \| 'fantasy' \| 'survival' \| 'menu'` | `'horror'` | Its style (sfm.musicStyles() says how each sounds). |
+| `opts.genre` | `'horror' \| 'industrial' \| 'action' \| 'military' \| 'scifi' \| 'retro' \| 'fantasy' \| 'survival' \| 'menu' \| 'chiptune' \| 'sixteen-bit' \| 'boomer' \| 'synthwave' \| 'techno' \| 'trance' \| 'dnb' \| 'metal' \| 'thrash' \| 'hiphop' \| 'trap' \| 'cinematic' \| 'orchestral' \| 'ambient'` | `'horror'` | Its style (sfm.musicStyles() says how each sounds). |
 | `opts.energy` | `number` | `50` | How much is going on, from 0 (sparse) to 100 (everything playing). |
 | `opts.tempo` | `number` | optional | Beats a minute, 40 to 220 (left out: chosen from the mood and style). |
 | `opts.seed` | `integer` | optional | Any whole number: the same seed always makes the same tune (left out: a new one each time). |

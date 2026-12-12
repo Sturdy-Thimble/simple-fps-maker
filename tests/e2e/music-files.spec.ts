@@ -379,3 +379,24 @@ test('a tune in a new style, shaped in the maker: on the map, heard, made in the
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('scripts see the new styles: musicStyles lists them, makeMusic names a new-style tune after its style (MX-5)', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await expect(page.getByTestId('home')).toBeVisible();
+  const r = await page.evaluate(async () => {
+    const sfm = window.sfm;
+    await sfm.newProject('Script styles', 'empty');
+    const styles = sfm.musicStyles();
+    const id = sfm.makeMusic({ genre: 'techno', mood: 'driving', seed: 3 });
+    return {
+      first: styles.genres.length,
+      added: styles.added.map((g) => g.id),
+      name: sfm.getProject()!.assets.find((a) => a.id === id)?.name ?? null,
+    };
+  });
+  expect(r.first).toBe(9);
+  expect(r.added).toEqual(expect.arrayContaining(['techno', 'synthwave', 'metal', 'trap', 'orchestral', 'ambient']));
+  expect(r.name).toBe('Techno (driving)');
+  expect(errors).toEqual([]);
+});

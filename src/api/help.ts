@@ -17,7 +17,7 @@
 import { bad, didYouMean, isObject, shown, similar } from './errors';
 import { TEMPLATES } from '../project/templates';
 import { ROOM_PRESETS } from '../project/presets';
-import { MOODS, MUSIC_GENRES } from '../music';
+import { ALL_MUSIC_GENRES, MOODS } from '../music';
 import { MAX_MAP_SIZE, MIN_MAP_SIZE } from '../project/types';
 import { GENERATOR_HELP } from './generatorHelp';
 import { PACK_HELP } from './packHelp';
@@ -76,7 +76,8 @@ const templateIds = (group: 'start' | 'game') =>
 /** What a template argument takes, read from the templates themselves so the list never drifts. */
 const TEMPLATE_ABOUT = `A template id (sfm.templates() lists them). To start from: ${templateIds('start')}. The 'game' templates are small ready-to-play games in a style: ${templateIds('game')}.`;
 const MOOD_IDS = MOODS.map((m) => `'${m.id}'`).join(' | ');
-const GENRE_IDS = MUSIC_GENRES.map((g) => `'${g.id}'`).join(' | ');
+// MX: every style a recipe can have (the first nine and the ones added since).
+const GENRE_IDS = ALL_MUSIC_GENRES.map((g) => `'${g.id}'`).join(' | ');
 const MUSIC_ID = arg(
   'id',
   'string | null',
