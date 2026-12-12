@@ -43,6 +43,7 @@ import {
   canStepSpans,
   cellSpan,
   columnIndex,
+  crossesSurface,
   reachableSpans,
   spanAt,
   standHeight,
@@ -3795,8 +3796,26 @@ export class Game {
   private flyEnemy(e: Enemy, dx: number, dy: number, dt: number): boolean {
     const r = Math.min(WALK_RADIUS, e.body.r);
     e.vz = 0;
+    const x0 = e.x;
+    const y0 = e.y;
+    const want = Math.hypot(dx, dy);
+    // Hunting along the fliers' map, its next step is under a lower ceiling than its height allows (a doorway's
+    // lintel; down a stair, under the edge of the floor above): it sinks to get under it, and only then goes on, rather
+    // than hover against it for good or rise onto that floor's edge instead.
+    let under = Infinity;
+    let sink = false;
+    if (want > 1e-6 && e.mode === 'chase' && this.flyNav) {
+      const next = this.flyNav.next(e.span);
+      const room = next ? this.space.top[next.span] - PLAYER_HEIGHT : Infinity;
+      const here = room < e.z - 1e-3 ? this.mover.probe(e.x, e.y, e.z, r) : null;
+      // (Only down to the floor under it.)
+      if (here && room >= here.floor - 1e-6) {
+        under = room;
+        sink = true;
+      }
+    }
     // No time passes for gravity: only the sideways move (over gaps and water, at its height).
-    const moved = dx || dy ? this.mover.move(e, dx, dy, 0, e.body) : false;
+    const moved = want > 1e-6 && !sink ? this.mover.move(e, dx, dy, 0, e.body) : false;
     const pr = this.mover.probe(e.x, e.y, e.z, r);
     if (!pr) return moved;
     e.ground = pr.floor;
@@ -3804,8 +3823,14 @@ export class Game {
     // It flies at a height over the player it is after (or over where it started, when calm), never lower
     // than over the floor below, so it keeps its height across a pit rather than sinking into it.
     const ref = e.awake ? this.enemyTarget(e).p.z : e.homeZ;
+    // Held up by a lower ceiling ahead off its map's way (going straight at the player, say): it sinks the same way.
+    if (want > 1e-6 && !sink && Math.hypot(e.x - x0, e.y - y0) < want * 0.5) {
+      const reach = r + 0.25;
+      const ahead = this.mover.probe(e.x + (dx / want) * reach, e.y + (dy / want) * reach, pr.floor, r);
+      if (ahead && ahead.ceil - PLAYER_HEIGHT < e.z) under = Math.min(under, ahead.ceil - PLAYER_HEIGHT);
+    }
     // No higher than it can shoot the player from (see EnemyBrain.hover).
-    const target = Math.max(pr.floor, Math.min(Math.max(pr.floor, ref) + height, pr.ceil - PLAYER_HEIGHT, e.hoverMax));
+    const target = Math.max(pr.floor, Math.min(Math.max(pr.floor, ref) + height, pr.ceil - PLAYER_HEIGHT, e.hoverMax, under));
     const rate = (e.swoop ? 22 : 9) * dt;
     e.z += Math.max(-rate, Math.min(rate, target - e.z));
     if (e.z < pr.floor) e.z = pr.floor;
@@ -4336,6 +4361,8 @@ export class Game {
 
   /** Nothing solid on the straight line between two points (z in height steps). */
   lineClear(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    // FL-1: not through a floor or ceiling, even one with no thickness (a storey's floor on the ceiling below it).
+    if (crossesSurface(this.space, ax, ay, az, bx, by, bz)) return false;
     const len = Math.hypot(bx - ax, by - ay, (bz - az) * UNIT);
     const n = Math.max(1, Math.ceil(len / 0.1));
     for (let i = 1; i < n; i++) {
@@ -4347,6 +4374,7 @@ export class Game {
 
   /** Open air straight up or down from (x, y) at height `from` to height `to` (steps): a shot's aim help does not reach through floors. */
   private readonly openBetween = (x: number, y: number, from: number, to: number): boolean => {
+    if (crossesSurface(this.space, x, y, from, x, y, to)) return false;
     const n = Math.max(1, Math.ceil(Math.abs(to - from) / 0.25));
     for (let i = 1; i < n; i++) if (this.pointAt(x, y, from + ((to - from) * i) / n) === 'solid') return false;
     return true;
@@ -5664,19 +5692,24 @@ export class Game {
   trace(from: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, range: number): Hit | null {
     const STEP = 0.03;
     const at = (t: number) => this.pointAt(from.x + d.x * t, from.y + d.y * t, from.z + d.z * t);
+    // FL-1: from the last open point, through a floor or ceiling with no thickness (a storey's floor on the ceiling below).
+    const through = (a: number, b: number) =>
+      crossesSurface(this.space, from.x + d.x * a, from.y + d.y * a, from.z + d.z * a, from.x + d.x * b, from.y + d.y * b, from.z + d.z * b);
     let prev = 0;
     for (let t = STEP; t <= range; t += STEP) {
       const what = at(t);
-      if (what === 'open') {
+      const crossed = what === 'open' && through(prev, t);
+      if (what === 'open' && !crossed) {
         prev = t;
         continue;
       }
       // Narrow down the exact surface between the last open point and here.
+      const open = prev;
       let lo = prev;
       let hi = t;
       for (let i = 0; i < 10; i++) {
         const mid = (lo + hi) / 2;
-        if (at(mid) === 'open') lo = mid;
+        if (at(mid) === 'open' && !(crossed && through(open, mid))) lo = mid;
         else hi = mid;
       }
       return { x: from.x + d.x * lo, y: from.y + d.y * lo, z: from.z + d.z * lo, dist: lo, sky: what === 'sky' };
@@ -5782,8 +5815,10 @@ export class Game {
         const nx = r.x + (r.vx * mdt) / steps;
         const ny = r.y + (r.vy * mdt) / steps;
         const nz = r.z + (r.vz * mdt) / steps;
-        const what = this.pointAt(nx, ny, nz);
-        const struck = this.shotStrikes(r, nx, ny, nz);
+        // FL-1: a floor or ceiling with no thickness stops it (or bounces it) as a solid one does, before anyone beyond it.
+        const crossed = crossesSurface(this.space, r.x, r.y, r.z, nx, ny, nz);
+        const what = crossed ? 'solid' : this.pointAt(nx, ny, nz);
+        const struck = crossed ? null : this.shotStrikes(r, nx, ny, nz);
         if (what === 'open' && !struck) {
           r.x = nx;
           r.y = ny;
@@ -5852,7 +5887,7 @@ export class Game {
     // Open sky is not something to bounce off (it flies on into it).
     const xBlocked = this.pointAt(nx, r.y, r.z) === 'solid';
     const yBlocked = this.pointAt(r.x, ny, r.z) === 'solid';
-    const zBlocked = this.pointAt(r.x, r.y, nz) === 'solid';
+    const zBlocked = this.pointAt(r.x, r.y, nz) === 'solid' || crossesSurface(this.space, r.x, r.y, r.z, r.x, r.y, nz);
     if (xBlocked) r.vx = -r.vx * GRENADE_BOUNCE;
     if (yBlocked) r.vy = -r.vy * GRENADE_BOUNCE;
     if (zBlocked || (!xBlocked && !yBlocked)) {
@@ -5978,7 +6013,7 @@ export class Game {
         if (f === this.me || f.dead || f.left) continue;
         const fm = f.p.z + PLAYER_HEIGHT / 2;
         const fd = Math.hypot(f.p.x - x, f.p.y - y, (fm - z) * UNIT);
-        if (fd >= r || !(fd < 0.6 || this.lineClear(x, y, z, f.p.x, f.p.y, fm))) continue;
+        if (fd >= r || !((fd < 0.6 && !crossesSurface(this.space, x, y, z, f.p.x, f.p.y, fm)) || this.lineClear(x, y, z, f.p.x, f.p.y, fm))) continue;
         const k = 1 - fd / r;
         this.hurtFighter(f, Math.round((owner === f ? opts.self : damage) * k), owner, opts.how ?? 'explosion', 46 * k);
       }
@@ -5988,7 +6023,9 @@ export class Game {
     this.flash = Math.max(this.flash, 1.4 * Math.max(0, 1 - d / 8));
     // SPWN (SPW-17): a blast nobody fired (a boss rocket, a barrel) does not hurt the player just back in Persistent World Respawn.
     const sheltered = !owner && this.comebackOn();
-    if (!sheltered && d < r && (d < 0.6 || this.lineClear(x, y, z, p.x, p.y, mid)) && (!owner || !this.match || this.match.canHurt(owner, this.me))) {
+    // Right beside the blast it always hurts, but never through a floor or ceiling (FL-1: one just under your feet).
+    const close = d < 0.6 && !crossesSurface(this.space, x, y, z, p.x, p.y, mid);
+    if (!sheltered && d < r && (close || this.lineClear(x, y, z, p.x, p.y, mid)) && (!owner || !this.match || this.match.canHurt(owner, this.me))) {
       const k = 1 - d / r;
       this.hurtBy = owner ? owner.slot : -1;
       this.hurtHow = opts.how ?? 'explosion';
@@ -6027,7 +6064,7 @@ export class Game {
     const d = this.aim(yaw, pitch);
     // Start just in front of the demon's hand.
     const start = { x: from.x + d.x * (e.def.radius + 0.15), y: from.y + d.y * (e.def.radius + 0.15), z: from.z + d.z * (e.def.radius + 0.15) };
-    if (this.pointAt(start.x, start.y, start.z) !== 'open') return;
+    if (this.pointAt(start.x, start.y, start.z) !== 'open' || crossesSurface(this.space, from.x, from.y, from.z, start.x, start.y, start.z)) return;
     const speed = rocket ? FIREBALL_SPEED * 1.35 : bolt ? FIREBALL_SPEED * 1.7 : FIREBALL_SPEED;
     this.fireballs.push({
       ...start,
@@ -6054,7 +6091,15 @@ export class Game {
         const nx = f.x + (f.vx * mdt) / steps;
         const ny = f.y + (f.vy * mdt) / steps;
         const nz = f.z + (f.vz * mdt) / steps;
-        const hitsPlayer = !this.dead && Math.hypot(nx - p.x, ny - p.y) < PLAYER_RADIUS + 0.14 && nz >= p.z - 0.5 && nz <= p.z + PLAYER_HEIGHT + 0.5;
+        // FL-1: the near miss just over or under a body counts only from its side of any floor or ceiling (from where
+        // the fireball still is, in the open): not someone on the floor above or below, through it.
+        const near = (bottom: number, top: number) => this.helpReaches(f.x, f.y, f.z, bottom, top);
+        const hitsPlayer =
+          !this.dead &&
+          Math.hypot(nx - p.x, ny - p.y) < PLAYER_RADIUS + 0.14 &&
+          nz >= p.z - 0.5 &&
+          nz <= p.z + PLAYER_HEIGHT + 0.5 &&
+          near(p.z, p.z + PLAYER_HEIGHT);
         const hitsOther =
           this.fighters.length > 1
             ? this.fighters.find(
@@ -6064,11 +6109,15 @@ export class Game {
                   !o.left &&
                   Math.hypot(nx - o.p.x, ny - o.p.y) < PLAYER_RADIUS + 0.14 &&
                   nz >= o.p.z - 0.5 &&
-                  nz <= o.p.z + PLAYER_HEIGHT + 0.5,
+                  nz <= o.p.z + PLAYER_HEIGHT + 0.5 &&
+                  near(o.p.z, o.p.z + PLAYER_HEIGHT),
               )
             : undefined;
-        const barrel = this.barrels.find((b) => !b.gone && Math.hypot(nx - b.x, ny - b.y) < BARREL_R + 0.1 && nz >= b.z && nz <= b.z + BARREL_REACH);
-        const what = this.pointAt(nx, ny, nz);
+        const barrel = this.barrels.find(
+          (b) => !b.gone && Math.hypot(nx - b.x, ny - b.y) < BARREL_R + 0.1 && nz >= b.z && nz <= b.z + BARREL_REACH && near(b.z, b.z + BARREL_H),
+        );
+        // A floor or ceiling with no thickness stops it as a solid one does.
+        const what = crossesSurface(this.space, f.x, f.y, f.z, nx, ny, nz) ? 'solid' : this.pointAt(nx, ny, nz);
         if (hitsPlayer || hitsOther || barrel || what !== 'open') {
           gone = true;
           if (f.rocket) {

@@ -21,7 +21,7 @@
  *   parkTest(map, spot, ...)         horde with every fighter parked on one spot (camping exploits)
  */
 import { generateMap, type GenOptions, type GenResult } from '../project/generator';
-import { buildSpace, columnIndex, spanAt, standHeight, SPAN_SKY, type Space } from '../project/space';
+import { buildSpace, columnIndex, crossesSurface, spanAt, standHeight, SPAN_SKY, type Space } from '../project/space';
 import { MAX_STEP_UP, PLAYER_HEIGHT, type Difficulty, type EnemyId, type Level, type Thing, type WeaponId } from '../project/types';
 import { findPlayerStart } from '../project/maps';
 import { isMarker, isPower, thingInfo } from '../project/things';
@@ -259,12 +259,22 @@ export function pointAt(space: Space, x: number, y: number, z: number): 'open' |
 
 /** Nothing solid on the straight line between two points (z in height steps): the game's lineClear. */
 export function lineClear(space: Space, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  // FL-1: not through a floor or ceiling, even one with no thickness (as the game's).
+  if (crossesSurface(space, ax, ay, az, bx, by, bz)) return false;
   const len = Math.hypot(bx - ax, by - ay, (bz - az) * UNIT);
   const n = Math.max(1, Math.ceil(len / 0.1));
   for (let i = 1; i < n; i++) {
     const t = i / n;
     if (pointAt(space, ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t) === 'solid') return false;
   }
+  return true;
+}
+
+/** As the game's openBetween: open air straight up or down at (x, y) from height `from` to `to` (aim help stops at floors). */
+function openBetween(space: Space, x: number, y: number, from: number, to: number): boolean {
+  if (crossesSurface(space, x, y, from, x, y, to)) return false;
+  const n = Math.max(1, Math.ceil(Math.abs(to - from) / 0.25));
+  for (let i = 1; i < n; i++) if (pointAt(space, x, y, from + ((to - from) * i) / n) === 'solid') return false;
   return true;
 }
 
@@ -851,7 +861,13 @@ class Arena {
   }
 
   private wallDist(o: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }, range: number): number {
-    for (let t = 0.05; t <= range; t += 0.05) if (pointAt(this.space, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t) !== 'open') return t;
+    let prev = 0;
+    for (let t = 0.05; t <= range; t += 0.05) {
+      if (pointAt(this.space, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t) !== 'open') return t;
+      // FL-1: a floor or ceiling with no thickness stops it too.
+      if (crossesSurface(this.space, o.x + d.x * prev, o.y + d.y * prev, o.z + d.z * prev, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t)) return t;
+      prev = t;
+    }
     return range;
   }
 
@@ -859,8 +875,9 @@ class Arena {
     const melee = MELEE.includes(def.id) || def.range < 2;
     let at = this.wallDist(eye, d, def.range);
     let enemy: Enemy | null = null;
+    const open = (x: number, y: number, from: number, to: number) => openBetween(this.space, x, y, from, to);
     for (const e of this.enemies) {
-      const t = rayHitsEnemy(e, eye, d, at, melee ? 4 : AIM_HELP);
+      const t = rayHitsEnemy(e, eye, d, at, melee ? 4 : AIM_HELP, open);
       if (t !== null && t < at) {
         at = t;
         enemy = e;
@@ -869,7 +886,7 @@ class Arena {
     let foe: Fighter | null = null;
     for (const f of this.fighters) {
       if (f === shooter || f.dead || f.left) continue;
-      const t = rayHitsBody(f.p.x, f.p.y, f.p.z, PLAYER_RADIUS + 0.04, PLAYER_HEIGHT, eye, d, at, melee ? 3 : 1.5);
+      const t = rayHitsBody(f.p.x, f.p.y, f.p.z, PLAYER_RADIUS + 0.04, PLAYER_HEIGHT, eye, d, at, melee ? 3 : 1.5, open);
       if (t !== null && t < at) {
         at = t;
         foe = f;
@@ -924,7 +941,7 @@ class Arena {
       if (f.dead || f.left) continue;
       const fm = f.p.z + PLAYER_HEIGHT / 2;
       const fd = Math.hypot(f.p.x - x, f.p.y - y, (fm - z) * UNIT);
-      if (fd >= r || !(fd < 0.6 || lineClear(this.space, x, y, z, f.p.x, f.p.y, fm))) continue;
+      if (fd >= r || !((fd < 0.6 && !crossesSurface(this.space, x, y, z, f.p.x, f.p.y, fm)) || lineClear(this.space, x, y, z, f.p.x, f.p.y, fm))) continue;
       const k = 1 - fd / r;
       this.hurtFighter(f, Math.round((owner === f ? def.damage * 0.5 : def.damage) * k), owner, def.name.toLowerCase());
     }
@@ -939,6 +956,7 @@ class Arena {
         const step = Math.min(0.1, go);
         go -= step;
         s.left -= step;
+        const [px, py, pz] = [s.x, s.y, s.z];
         s.x += s.d.x * step;
         s.y += s.d.y * step;
         s.z += s.d.z * step;
@@ -946,7 +964,7 @@ class Arena {
           done = true;
           break;
         }
-        if (pointAt(this.space, s.x, s.y, s.z) !== 'open') {
+        if (pointAt(this.space, s.x, s.y, s.z) !== 'open' || crossesSurface(this.space, px, py, pz, s.x, s.y, s.z)) {
           this.blast(s.x - s.d.x * 0.1, s.y - s.d.y * 0.1, s.z - s.d.z * 0.1, s.def, s.owner);
           done = true;
           break;
@@ -985,16 +1003,19 @@ class Arena {
         const step = Math.min(0.1, go);
         go -= step;
         b.left -= step;
+        const [px, py, pz] = [b.x, b.y, b.z];
         b.x += b.d.x * step;
         b.y += b.d.y * step;
         b.z += b.d.z * step;
-        if (b.left <= 0 || pointAt(this.space, b.x, b.y, b.z) !== 'open') {
+        if (b.left <= 0 || pointAt(this.space, b.x, b.y, b.z) !== 'open' || crossesSurface(this.space, px, py, pz, b.x, b.y, b.z)) {
           done = true;
           break;
         }
         for (const f of this.fighters) {
           if (f.dead || f.left) continue;
-          if (Math.hypot(f.p.x - b.x, f.p.y - b.y) < PLAYER_RADIUS + 0.2 && b.z >= f.p.z - 0.5 && b.z <= f.p.z + PLAYER_HEIGHT + 0.5) {
+          // The near miss just over or under them counts only from their side of a floor or ceiling (FL-1).
+          const near = () => !crossesSurface(this.space, b.x, b.y, b.z, b.x, b.y, Math.min(Math.max(b.z, f.p.z), f.p.z + PLAYER_HEIGHT));
+          if (Math.hypot(f.p.x - b.x, f.p.y - b.y) < PLAYER_RADIUS + 0.2 && b.z >= f.p.z - 0.5 && b.z <= f.p.z + PLAYER_HEIGHT + 0.5 && near()) {
             this.hurtFighter(f, b.damage, null, 'enemy');
             done = true;
             break;

@@ -372,6 +372,68 @@ export function spanAt(space: Space, x: number, y: number, z: number): number {
   return best;
 }
 
+/**
+ * FL-1: does the straight line from (ax, ay, az) to (bx, by, bz) go through a floor or a ceiling? Column by column
+ * along the line: within one column it passes a span's bottom or top (from one span into another, or out of one into
+ * the solid between). A ceiling that is the floor of the room above (two spans that only touch, as every storey of a
+ * generated building) has nothing solid between them, so a line tested point by point slipped through it; this finds
+ * it exactly. A column with no span at the line's heights (a wall) is left to the caller's own point test, as before.
+ */
+export function crossesSurface(space: Space, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  const dz = bz - az;
+  // A level line never passes a floor or a ceiling.
+  if (dz === 0 || !Number.isFinite(dz)) return false;
+  const dx = bx - ax;
+  const dy = by - ay;
+  let x = Math.floor(ax);
+  let y = Math.floor(ay);
+  const sx = dx > 0 ? 1 : -1;
+  const sy = dy > 0 ? 1 : -1;
+  const tdx = dx !== 0 ? 1 / Math.abs(dx) : Infinity;
+  const tdy = dy !== 0 ? 1 / Math.abs(dy) : Infinity;
+  let tx = dx > 0 ? (x + 1 - ax) * tdx : dx < 0 ? (ax - x) * tdx : Infinity;
+  let ty = dy > 0 ? (y + 1 - ay) * tdy : dy < 0 ? (ay - y) * tdy : Infinity;
+  let t0 = 0;
+  // Each column the line goes through, from where it enters (t0) to where it leaves (t1).
+  for (let n = Math.ceil(Math.abs(dx)) + Math.ceil(Math.abs(dy)) + 2; n >= 0; n--) {
+    const t1 = Math.min(tx, ty, 1);
+    if (passesSurface(space, x, y, az + dz * t0, az + dz * t1)) return true;
+    if (t1 >= 1) return false;
+    if (tx <= ty) {
+      x += sx;
+      tx += tdx;
+    } else {
+      y += sy;
+      ty += tdy;
+    }
+    t0 = t1;
+  }
+  return false;
+}
+
+/**
+ * Between heights za and zb in column (x, y), is there a span's bottom or top? A span holds bottom <= z < top (as
+ * spanAt), so a surface at height v lies between them when lo < v <= hi: a line from a floor up does not pass it, a
+ * line from exactly a storey's floor down into the room below does.
+ */
+function passesSurface(space: Space, x: number, y: number, za: number, zb: number): boolean {
+  const c = columnIndex(space, x, y);
+  if (c < 0) return false;
+  const lo = Math.min(za, zb);
+  const hi = Math.max(za, zb);
+  if (!(hi > lo)) return false;
+  const end = space.first[c] + space.count[c];
+  for (let k = space.first[c]; k < end; k++) {
+    const b = space.bottom[k];
+    // Spans are lowest first: the rest start above the line.
+    if (b > hi) break;
+    if (b > lo) return true;
+    const t = space.top[k];
+    if (t > lo && t <= hi) return true;
+  }
+  return false;
+}
+
 /** The span a floor cell's floor surface belongs to, or -1 if the cell is not floor. */
 export function cellSpan(space: Space, f: number, x: number, y: number): number {
   const floor = space.level.floors[f];
