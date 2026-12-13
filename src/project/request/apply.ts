@@ -186,8 +186,8 @@ export function applyToPack(base: PackOptions, it: Interpretation, o: { touched?
   const next: PackOptions = { ...base, campaign: { ...base.campaign } };
   if (GENRE_LIST.includes(base.theme) || !camTouched.has('genre')) next.theme = s.genre;
   next.theme2 = s.genre2;
-  // (A game pack's maps are Small to Large: a Huge campaign size is its Large.)
-  next.size = s.mapSize === 'huge' ? 'large' : s.mapSize;
+  // (A game pack's maps are Small to Large: a Huge or Massive campaign size is its Large.)
+  next.size = s.mapSize === 'huge' || s.mapSize === 'massive' ? 'large' : s.mapSize;
   next.campaign.count = s.length;
   next.campaign.difficulty = s.difficulty;
   if (s.checkpoints) next.campaign.checkpoints = s.checkpoints;

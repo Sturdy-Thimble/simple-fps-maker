@@ -592,6 +592,7 @@ function Choices({
             { value: 'medium', label: 'Medium' },
             { value: 'large', label: 'Large' },
             { value: 'huge', label: 'Huge' },
+            { value: 'massive', label: 'Massive' },
           ]}
           testId="cg-size"
         />

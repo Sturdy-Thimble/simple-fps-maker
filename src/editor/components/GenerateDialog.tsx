@@ -19,6 +19,7 @@ import {
   cleanCode,
   generateMap,
   repickMusic,
+  sizeForPlayers,
   withMusic,
   type GenMode,
   type GenOptions,
@@ -33,7 +34,7 @@ import { MATCH_PRESETS, presetOptions } from '../../project/generator/matchPrese
 import { CAMPAIGN_PRESETS, FORM_NAMES, campaignPresetOptions } from '../../project/generator/campaignPresets';
 import { placeKindsFor } from '../../project/generator/places';
 import { FORM_IDS } from '../../project/generator/plan';
-import { DEFAULT_FLOORS, DENSITY_IDS as BUILDING_DENSITIES, DENSITY_INFO as BUILDING_DENSITY_INFO, STRUCTURE_IDS, STRUCTURE_INFO, settingClash, sizeClash, structureLine, structureSetting, structureSize, type StructureId } from '../../project/generator/structure';
+import { DEFAULT_FLOORS, floorRange, DENSITY_IDS as BUILDING_DENSITIES, DENSITY_INFO as BUILDING_DENSITY_INFO, STRUCTURE_IDS, STRUCTURE_INFO, settingClash, sizeClash, structureLine, structureSetting, structureSize, type StructureId } from '../../project/generator/structure';
 import { addGenerated, addRun, contextOf, generateRun } from '../../project/generator/project';
 import { LOCK_KEYS, randomOptions, type LockKey } from '../../project/generator/randomize';
 import { SCORE_NAMES, diagnose, type ScorePart } from '../../project/generator/score';
@@ -308,7 +309,10 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
   const versus = o.mode === 'deathmatch' || o.mode === 'team' || o.mode === 'horde';
   // STRUCT: the structure asked for (Auto: none) and its floors.
   const structure: StructureId | null = o.structure && o.structure !== 'auto' ? o.structure : null;
-  const floors = structure ? Math.max(structure === 'building' ? 1 : 2, Math.min(5, o.floors ?? DEFAULT_FLOORS[structure])) : 3;
+  // (ENV TALL: a Skyscraper has 6 to 12 floors, a Single building 1 to 5, a Town's or City's tallest 2 to 5.)
+  const [floorMin, floorMax] = structure ? floorRange(structure) : [1, 5];
+  const floors = structure ? Math.max(floorMin, Math.min(floorMax, o.floors ?? DEFAULT_FLOORS[structure])) : 3;
+  const oneBuilding = structure === 'building' || structure === 'tower';
   // (STRUCT: the setting and size the map is really made with: one a structure cannot have shows the one it gets.)
   const shownSetting = structure && o.setting && o.setting !== 'random' && settingClash(structure, o.setting) ? structureSetting(structure, 'random') : (o.setting ?? 'random');
   const shownSize = structure ? structureSize(structure, o.size ?? 'medium') : (o.size ?? 'medium');
@@ -499,19 +503,17 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
           {structure && (
             <>
               <Field
-                label={structure === 'building' ? 'Floors' : 'Tallest buildings'}
-                hint={structure === 'building' ? 'How many floors the building has, joined by stairs.' : 'The most floors a building gets (some stay lower).'}
+                label={oneBuilding ? 'Floors' : 'Tallest buildings'}
+                hint={oneBuilding ? 'How many floors the building has, joined by stairs.' : 'The most floors a building gets (some stay lower).'}
               >
                 <Segmented
                   value={floors}
-                  options={[1, 2, 3, 4, 5]
-                    .filter((n) => structure === 'building' || n >= 2)
-                    .map((n) => ({ value: n, label: `${n}`, tip: `${n} floor${n === 1 ? '' : 's'}` }))}
+                  options={Array.from({ length: floorMax - floorMin + 1 }, (_, k) => floorMin + k).map((n) => ({ value: n, label: `${n}`, tip: `${n} floor${n === 1 ? '' : 's'}` }))}
                   onChange={(n) => set({ floors: n })}
                   testId="gen-floors"
                 />
               </Field>
-              {structure !== 'building' && (
+              {!oneBuilding && (
                 <Field label="Buildings" hint="How much of the ground is built on.">
                   <Segmented
                     value={o.buildings ?? 'some'}
@@ -641,7 +643,11 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
                   { id: 'auto', name: 'As the size suits' },
                   ...Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, k) => ({ id: String(MIN_PLAYERS + k), name: `${MIN_PLAYERS + k} players` })),
                 ]}
-                onChange={(v) => setEnv({ players: v === 'auto' ? null : Number(v) })}
+                onChange={(v) => {
+                  setEnv({ players: v === 'auto' ? null : Number(v) });
+                  // A size that suits that many players (change it afterwards if you like).
+                  if (v !== 'auto') set({ size: sizeForPlayers((o.mode ?? 'deathmatch') as GenMode, Number(v)) });
+                }}
                 testId="gen-players"
               />
             </Field>

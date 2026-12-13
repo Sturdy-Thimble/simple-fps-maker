@@ -58,7 +58,7 @@ export function normalizeSettings(raw: unknown): CampaignSettings {
     exploration: unit(r.exploration, d.exploration),
     documents: unit(r.documents, d.documents),
     horror: unit(r.horror, d.horror),
-    mapSize: pickOf(r.mapSize, ['small', 'medium', 'large', 'huge'] as const, d.mapSize),
+    mapSize: pickOf(r.mapSize, ['small', 'medium', 'large', 'huge', 'massive'] as const, d.mapSize),
     difficulty: pickOf(r.difficulty, ['easy', 'medium', 'hard', 'insane'] as const, d.difficulty),
     ...(r.checkpoints === 'off' || r.checkpoints === 'few' || r.checkpoints === 'many' ? { checkpoints: r.checkpoints } : {}),
     // DENS: the enemy density (only when not normal).

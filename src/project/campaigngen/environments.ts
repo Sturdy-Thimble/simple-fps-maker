@@ -116,7 +116,7 @@ export function missionEnvironment(
 
   // The last mission: a size bigger (a large final environment), within the sizes there are.
   const sizeIdx = sizes.indexOf(mapSize);
-  if (last && sizeIdx >= 0 && sizeIdx < sizes.indexOf('huge')) o.size = sizes[sizeIdx + 1] as SizeId;
+  if (last && sizeIdx >= 0 && sizeIdx < sizes.length - 1) o.size = sizes[sizeIdx + 1] as SizeId;
 
   // What the map is built as.
   if (BUILDINGS.has(place.kind)) {

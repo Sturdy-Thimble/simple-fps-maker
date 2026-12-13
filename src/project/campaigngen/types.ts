@@ -91,7 +91,7 @@ export interface CampaignSettings {
   /** Horror intensity (horror and zombie campaigns). */
   horror: number;
   /** Map size for every mission. */
-  mapSize: 'small' | 'medium' | 'large' | 'huge';
+  mapSize: 'small' | 'medium' | 'large' | 'huge' | 'massive';
   difficulty: 'easy' | 'medium' | 'hard' | 'insane';
   /** CKGEN: checkpoints on every mission's map (absent: normal; only written when not normal, so older plans read back unchanged). */
   checkpoints?: 'off' | 'few' | 'many';

@@ -24,7 +24,7 @@ import {
 
 export const CONDITION_RANK: Record<PlaceCondition, number> = { intact: 0, early: 1, damaged: 2, ruined: 3, reclaimed: 4 };
 
-const DURATION: Record<CampaignSettings['mapSize'], [number, number]> = { small: [40, 90], medium: [70, 150], large: [120, 240], huge: [180, 360] };
+const DURATION: Record<CampaignSettings['mapSize'], [number, number]> = { small: [40, 90], medium: [70, 150], large: [120, 240], huge: [180, 360], massive: [240, 480] };
 
 const GAP: Record<MissionBeat['gap'], [number, number]> = {
   minutes: [5, 25],
