@@ -188,6 +188,8 @@ export function designToWeapon(d: WeaponDesign, assets: readonly AssetMeta[], ar
     ...(!melee && !archery && s.infiniteAmmo ? { infinite: true } : {}),
     ...(!melee && !archery && !s.infiniteAmmo && s.ammoPerShot > 1 ? { ammoPerShot: Math.round(s.ammoPerShot) } : {}),
     ...(melee ? { heavyTime: s.heavyTime } : {}),
+    // COMBAT: a firearm's Pierce: its bullets go on through that many more enemies (src/project/weaponMeta.ts, game.ts resolveShot).
+    ...(cat.family === 'firearm' && s.pierce > 0 ? { penetration: { enemies: Math.round(s.pierce), keep: 70, walls: 0 } } : {}),
     ...(archery
       ? {
           archery: {

@@ -27,6 +27,16 @@ import type { PackProblem } from './creatures';
 import type { WeaponFrame } from './builtin';
 import { soundPresetId, weaponId } from './renamed';
 import type { FeelOverrides } from '../project/feel';
+import {
+  readDual,
+  readFalloff,
+  readMelee,
+  readPenetration,
+  type DualMeta,
+  type FalloffMeta,
+  type MeleeMeta,
+  type PenetrationMeta,
+} from '../project/weaponMeta';
 
 /** The game's own weapons (knife, pistol… crudexbow): a pack weapon's base is one of these. */
 export const CLASSIC_WEAPON_IDS: readonly string[] = Object.keys((weaponManifest as { weapons: Record<string, unknown> }).weapons);
@@ -104,6 +114,17 @@ export interface PackWeapon {
   underwater?: boolean;
   /** A weapon made in this project's Weapon Studio (src/weaponstudio): what it sets beyond a pack weapon's numbers. */
   studio?: StudioWeaponExtras;
+  // ---- COMBAT (src/project/weaponMeta.ts): its own, when its data sets one (else its kind's, as it comes).
+  /** Two can be carried, one in each hand, and the seconds between the hands' shots (0: half its own wait). */
+  dual?: DualMeta;
+  /** Its bullets go on through enemies. */
+  penetration?: PenetrationMeta;
+  /** Melee weapons: how the swing works. */
+  melee?: MeleeMeta;
+  /** Its shots lose damage with distance. */
+  falloff?: FalloffMeta;
+  /** One shot a press of fire (holding fire does not keep shooting). */
+  semi?: boolean;
 }
 
 /** What a Weapon Studio weapon sets that a pack weapon takes from its base (see src/weaponstudio/engine.ts). */
@@ -140,6 +161,8 @@ export interface StudioWeaponExtras {
   category?: string;
   /** Its recoil, cases and handling as the design changed them from its category's (src/project/feel.ts). */
   feel?: FeelOverrides;
+  /** COMBAT: firearms: its bullets go on through enemies (the design's Pierce; none when 0). */
+  penetration?: PenetrationMeta;
 }
 
 /** An ammunition pickup from a pack: it refills one of the game's own kinds of ammunition. */
@@ -362,7 +385,17 @@ export function parseWeaponPack(
       ...(typeof raw.profile === 'string' ? { profile: raw.profile } : {}),
       ...(raw.quiet === true ? { quiet: true } : {}),
       ...(raw.underwater === true ? { underwater: true } : {}),
+      ...(raw.semi === true ? { semi: true } : {}),
     };
+    // COMBAT: what its data sets of its category's dual wielding, penetration, swing and falloff (src/project/weaponMeta.ts).
+    const dual = readDual(raw.dual);
+    if (dual) w.dual = dual;
+    const penetration = readPenetration(raw.penetration);
+    if (penetration) w.penetration = penetration;
+    const melee = readMelee(raw.melee);
+    if (melee) w.melee = melee;
+    const falloff = readFalloff(raw.falloff);
+    if (falloff) w.falloff = falloff;
     // Thrown weapons: their own ammunition, and the pictures of what flies.
     if (raw.projectile !== undefined || raw.ammo !== undefined) {
       const pr = isObj(raw.projectile) ? raw.projectile : null;

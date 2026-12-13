@@ -37,6 +37,7 @@ import { CREATURE_GROUPS } from '../../assets/creatures';
 import { CREATURE_LIST, type Creature } from '../../assets/library';
 import { LibThumb } from './Sidebar';
 import { FeelEditor } from './FeelEditor';
+import { CombatEditor } from './CombatEditor';
 import { ListenInRoom, SoundTweakEditor } from './EnvAudioPanel';
 import { feelKindOf } from '../../project/feel';
 import { WEAPONS, feelSourceOf, type WeaponDef } from '../../runtime/weapons';
@@ -436,6 +437,7 @@ export function GameSettingsDialog({ tab: first }: { tab?: Tab }) {
   const [feelOpen, setFeelOpen] = useState<Set<WeaponId>>(() => new Set());
   /** Weapons whose sound (environmental audio: reverb, reach, muffling…) is open. */
   const [soundOpen, setSoundOpen] = useState<Set<WeaponId>>(() => new Set());
+  const [combatOpen, setCombatOpen] = useState<Set<WeaponId>>(() => new Set());
   const settings = useEditor((s) => s.project?.settings);
   const studioWeapons = useEditor((s) => s.project?.weapons) ?? [];
   const basics = useEditor((s) => s.settings.basics);
@@ -807,6 +809,10 @@ export function GameSettingsDialog({ tab: first }: { tab?: Tab }) {
                   const feels = !knife && !!wdef?.feel && !w.startsWith('ws_');
                   const feelShown = feels && feelOpen.has(w);
                   const soundShown = soundOpen.has(w);
+                  // COMBAT: its shots (guns: pellets, spread, falloff, penetration) or its swing (melee weapons); not for
+                  // flying shots, nor Weapon Studio weapons (their numbers are their design's).
+                  const combats = !!wdef && !wdef.projectile && !w.startsWith('ws_');
+                  const combatShown = combats && combatOpen.has(w);
                   const row = (
                     <tr key={w} data-testid={`gs-weapon-${w}`}>
                       <th>
@@ -867,6 +873,30 @@ export function GameSettingsDialog({ tab: first }: { tab?: Tab }) {
                           >
                             {soundShown ? 'Less' : ws.sound ? 'Sound… (changed)' : 'Sound…'}
                           </button>
+                          {combats && (
+                            <button
+                              className="link-btn gs-more"
+                              data-testid={`gs-weapon-${w}-combat`}
+                              aria-expanded={combatShown}
+                              data-tip={
+                                knife
+                                  ? 'How it swings: a slash, a sweep, a chop, a blow or a thrust.'
+                                  : 'Its pellets, spread, falloff and bullets going through enemies.'
+                              }
+                              onClick={() =>
+                                setCombatOpen((m) => {
+                                  const n = new Set(m);
+                                  if (combatShown) n.delete(w);
+                                  else n.add(w);
+                                  return n;
+                                })
+                              }
+                            >
+                              {combatShown
+                                ? 'Less'
+                                : `${knife ? 'Swing…' : 'Shots…'}${ws.melee || ws.pellets !== undefined || ws.spread !== undefined || ws.falloff !== undefined || ws.penetration ? ' (changed)' : ''}`}
+                            </button>
+                          )}
                         </small>
                       </th>
                       <td>
@@ -992,7 +1022,26 @@ export function GameSettingsDialog({ tab: first }: { tab?: Tab }) {
                       </td>
                     </tr>
                   ) : null;
-                  const extra = [...(feelRow ? [feelRow] : []), ...(soundRow ? [soundRow] : [])];
+                  const combatRow = combatShown ? (
+                    <tr key={`${w}-combat`} className="gs-archery" data-testid={`gs-combat-${w}`}>
+                      <td colSpan={8}>
+                        <CombatEditor
+                          w={w}
+                          ws={ws}
+                          def={wdef}
+                          pack={getPackWeapon(w)}
+                          onChange={(patch, what) =>
+                            update(`Change ${info.name.toLowerCase()} ${what}`, (s) => {
+                              const next = { ...weaponSettingsOf(s, w), ...patch } as WeaponSettings & Record<string, unknown>;
+                              for (const [k, v] of Object.entries(patch)) if (v === undefined) delete next[k];
+                              return { ...s, weapons: withWeaponSettings(s.weapons, w, next) };
+                            })
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ) : null;
+                  const extra = [...(feelRow ? [feelRow] : []), ...(soundRow ? [soundRow] : []), ...(combatRow ? [combatRow] : [])];
                   if (!ar || !open) return [row, ...extra];
                   return [
                     row,

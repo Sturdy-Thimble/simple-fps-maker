@@ -347,8 +347,10 @@ export const ENGINE_READS: Record<WeaponFamily, ReadonlySet<keyof WeaponStats>> 
   const dot: (keyof WeaponStats)[] = ['dotDamage', 'dotSeconds', 'dotKind'];
   // recoil, recoilRecovery (and ads.recoil): the weapon's feel (engine.ts studioFeel → runtime/game.ts shotFeel).
   const kick: (keyof WeaponStats)[] = ['recoil', 'recoilRecovery'];
+  // pierce (firearms, COMBAT 2026-12-12): its bullets go on through that many more enemies (studio.penetration →
+  // runtime/game.ts resolveShot); bows and crossbows keep theirs in archery.
   return {
-    firearm: set('pellets', 'spread', 'burst', 'spinUp', 'fireMode', 'ads', 'reloadEmpty', ...hits, ...falloff, ...ammo, ...kick),
+    firearm: set('pellets', 'spread', 'burst', 'spinUp', 'fireMode', 'ads', 'reloadEmpty', 'pierce', ...hits, ...falloff, ...ammo, ...kick),
     shotgun: set('pellets', 'spread', 'fireMode', 'ads', 'reloadEmpty', ...hits, ...falloff, ...ammo, ...kick),
     launcher: set('ads', 'reloadEmpty', ...ammo, ...kick),
     energy: set('spread', 'burst', 'spinUp', 'fireMode', 'ads', 'reloadEmpty', ...hits, ...ammo, ...dot, ...kick),

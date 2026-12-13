@@ -163,6 +163,8 @@ export const LOADOUTS: readonly Loadout[] = [
   { id: 'scifi', name: 'Sci-fi: energy pistol and energy sword', ranged: 'energy_pistol' as WeaponId, melee: 'energy_sword' as WeaponId },
   { id: 'western', name: 'Western: antique revolver and Bowie knife', ranged: 'antique_revolver' as WeaponId, melee: 'bowie_knife' as WeaponId },
   { id: 'horror', name: 'Horror: pistol and survival knife', ranged: 'pistol', melee: 'survival_knife' as WeaponId },
+  // COMBAT (owner 2026-12-12): the map generator's Fantasy / Medieval theme: an enchanted crossbow and an enchanted sword.
+  { id: 'fantasy', name: 'Fantasy: fantasy crossbow and enchanted sword', ranged: 'fantasyxbow', melee: 'enchanted_sword' as WeaponId },
   { id: 'classic', name: 'Classic: pistol and knife', ranged: 'pistol', melee: 'knife' },
 ];
 

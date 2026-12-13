@@ -1026,6 +1026,8 @@ export function Session(props: SessionProps) {
       g.controls.pitch = ((has('lookUp') ? 1 : 0) - (has('lookDown') ? 1 : 0)) * speed;
       g.controls.run = prefsRef.current.toggleRun ? runToggled : has('run');
       g.controls.fire = !g.paused && (has('fire') || mouse.fire);
+      // COMBAT: Quick Melee held (G) keeps swinging the close-up weapon at its pace.
+      g.controls.meleeHeld = !g.paused && has('melee');
       // Deep water: the jump keys swim up, C swims down. (Never Ctrl: Ctrl+W would close the browser tab.)
       g.controls.rise = (has('jump') ? 1 : 0) - (has('down') ? 1 : 0);
     };

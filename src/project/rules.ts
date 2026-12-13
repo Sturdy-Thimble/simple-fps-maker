@@ -16,6 +16,7 @@ import { normalizeSoundTweak } from './audioSettings';
 import { CREATURE_LIST, getCreature } from '../assets/library';
 import { LEFT_OUT_WEAPONS, PACK_WEAPON_LIST, getPackWeapon, onProjectWeapons, weaponBase, type PackWeapon } from '../assets/weaponPacks';
 import type { AimStyle, WeaponAim } from './aiming';
+import { readCombatSettings } from './weaponMeta';
 import type {
   AmmoType,
   ArcherySettings,
@@ -798,6 +799,8 @@ export function normalizeRules(raw: Record<string, unknown>): GameRules {
     // How its shots sound (environmental audio): kept only when set.
     const sound = normalizeSoundTweak(r.sound);
     if (sound) out.sound = sound;
+    // COMBAT: pellets, spread, falloff, penetration and swing: only what the creator changed (missing: as it comes).
+    Object.assign(out, readCombatSettings(r, isMelee(like)));
     return out;
   };
   // A game saved before aiming existed (no aim settings) keeps its minigun as it came then: it did not aim

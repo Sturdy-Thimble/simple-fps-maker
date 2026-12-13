@@ -7,7 +7,8 @@ import { setMapPlayerStart } from '../project/maps';
 import { createRoom, placeThing } from '../project/ops';
 import { headlessGame } from '../project/playable/headless';
 import { normalizeProject } from '../project/normalize';
-import { ALL_WEAPON_IDS, WEAPON_AMMO, shotsWithReloads, startWeapons, weaponSettingsOf, withWeaponSettings } from '../project/rules';
+import { ALL_WEAPON_IDS, WEAPON_AMMO, isMelee, shotsWithReloads, startWeapons, weaponSettingsOf, withWeaponSettings } from '../project/rules';
+import { falloffDefault } from '../project/weaponMeta';
 import { isThingType, thingInfo, weaponThing } from '../project/things';
 import type { AssetMeta, ThingType, WeaponId } from '../project/types';
 import { WEAPONS, type WeaponDef } from '../runtime/weapons';
@@ -345,13 +346,22 @@ describe('Weapon Studio: headshots, critical hits and falloff in the game', () =
     const { g, def } = range(plain, 5);
     expect(def().hit).toBeUndefined();
     const defs = (g as unknown as { defs: Record<string, WeaponDef> }).defs;
-    for (const w of ALL_WEAPON_IDS.filter((w) => !w.startsWith('ws_'))) expect(defs[w].hit, w).toBeUndefined();
+    for (const w of ALL_WEAPON_IDS.filter((w) => !w.startsWith('ws_'))) {
+      // COMBAT (owner 2026-12-12, Part 4): pellets now lose damage with distance as they come (shotguns): a falloff and
+      // nothing more (no head or critical bonus, so no chance rolls). Every other weapon of the game hits as before.
+      const d = defs[w];
+      if (d.pellets > 1 && !d.projectile && !isMelee(w)) expect(d.hit, w).toEqual({ headshot: 1, crit: 0, critMult: 1, falloff: falloffDefault(d.pellets, d.range) });
+      else expect(d.hit, w).toBeUndefined();
+    }
     const peek = g as unknown as { studioHit(def: WeaponDef, amount: number, dist: number, z: number, top: number | null, height: number, mine: boolean): number; rand(): number };
     let rolls = 0;
     const was = peek.rand.bind(g);
     peek.rand = () => (rolls++, was());
     expect(peek.studioHit(defs.pistol, 14, 30, 5, 5.2, 1, true)).toBe(14);
     expect(peek.studioHit(def(), 11, 30, 5, 5.2, 1, true)).toBe(11);
+    // A shotgun pellet: full damage up to half its range (as before), half at the end of it (24 cells); no rolls either.
+    expect(peek.studioHit(defs.shotgun, 9, 6, 5, 5.2, 1, true)).toBe(9);
+    expect(peek.studioHit(defs.shotgun, 9, 24, 5, 5.2, 1, true)).toBe(5);
     expect(rolls).toBe(0);
   });
 });

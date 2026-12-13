@@ -138,7 +138,7 @@ import { hexToRgb } from './gl';
 import { Sounds, blastSize, isSoundPreset, isWeaponSound, reloadCue, type SoundCue, type SoundId, type SoundPlace } from './sound';
 import { ENV_PREFS, GameAudioEnv, type EnvPrefs } from './envaudio';
 import type { SoundCategory } from '../project/audioSettings';
-import type { SoundTweak } from '../project/types';
+import type { SoundTweak, WeaponSettings } from '../project/types';
 import { renderLayer, renderSting, toBuffer } from './tunes';
 import type { MusicRecipe, StingerId } from '../music';
 import { frameAt, frameId, pickAnimation, pickViewAnimation, type SpriteSheet } from '../project/media';
@@ -186,6 +186,7 @@ import { ASSIST_RANGE, assistFollow, assistScale, pickAssistTarget, type AssistP
 import { assistFor, controllerOf } from '../project/controller';
 import { nextGoal as solverNextGoal } from '../project/playable/nextGoal';
 import { FALLBACK_MELEE, goreOn, meleeFor, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
+import { dualCadence, falloffDefault, hitsPerShot } from '../project/weaponMeta';
 
 const TICK = PHYSICS_TICK;
 const RAIN_DROPS = 1400;
@@ -275,6 +276,10 @@ const SHOT_LOOKS: Record<ShotKind, { tex: string; frames: number; size: number; 
 };
 /** Shots that pass just above or below an enemy still hit it (height steps); helps with mouse and touch aiming. */
 const AIM_HELP = 2.5;
+/** COMBAT: degrees between the lines of a sweeping melee swing (an enemy within reach is wider than this). */
+const SWEEP_STEP = 10;
+/** COMBAT: how finely a shot set to go through walls looks for the other side of one (map units). */
+const WALL_STEP = 0.03;
 /** The same for flying shots (rockets, plasma, arrows, bolts), a little less: a level shot still hits a low Skitter or Hellhound. */
 const SHOT_HELP = 1.5;
 /** Online: most effects a guest keeps from the host's snapshots, how far a guest may be from what it takes or uses (cells), and horde corpses kept. */
@@ -321,6 +326,11 @@ export interface Controls {
   aim?: boolean;
   /** −1 … 1: swim down / up in deep water (C or Ctrl / Space held). */
   rise?: number;
+  /**
+   * GM Quick Melee held down (G, R3, the touch sword): the close-up weapon keeps swinging at its own pace while held; let
+   * go, the swing under way finishes and the gun comes back (COMBAT, owner 2026-12-12).
+   */
+  meleeHeld?: boolean;
 }
 
 /** One-off actions (pressed, not held), for simulate() and tests. */
@@ -1129,8 +1139,41 @@ function weaponDefs(settings: GameSettings): Record<WeaponId, WeaponDef> {
     // Its feel (recoil, cases, handling) with the creator's changes on top (only what they changed is kept).
     const feel = out[w].feel;
     if (s.feel && feel) out[w].feel = resolveFeel(feel, s.feel);
+    combatSettings(out[w], s);
   }
   return out;
+}
+
+/** Hit numbers that change nothing (no head or critical bonus): what a weapon's falloff rides on when it has no others. */
+const PLAIN_HIT = { headshot: 1, crit: 0, critMult: 1 };
+
+/**
+ * COMBAT (owner 2026-12-12): the creator's pellets, spread, falloff, penetration and swing (Game settings → Weapons),
+ * over the weapon's own (src/project/weaponMeta.ts). Pellets lose damage with distance as their kind's falloff says
+ * (shotguns: full up to half their range, half at full range), unless the weapon's data or the creator says otherwise;
+ * a Weapon Studio design keeps exactly its own. Two hands' shots keep half the weapon's (new) wait apart.
+ */
+function combatSettings(def: WeaponDef, s: WeaponSettings): void {
+  const p = getPackWeapon(def.id);
+  const studio = !!p?.studio;
+  if (!studio) {
+    if (s.pellets !== undefined && !isMelee(def.id) && !def.projectile) def.pellets = s.pellets;
+    if (s.spread !== undefined && !def.archery && !isMelee(def.id)) def.spread = (s.spread * Math.PI) / 180;
+    if (s.penetration !== undefined && !def.projectile && !isMelee(def.id)) {
+      if (s.penetration.enemies > 0 || s.penetration.walls > 0) def.penetration = { ...s.penetration };
+      else delete def.penetration;
+    }
+    if (s.melee !== undefined && def.melee) def.melee = { ...s.melee };
+    if (!def.projectile && !isMelee(def.id)) {
+      const fo = s.falloff !== undefined ? s.falloff : (p?.falloff ?? falloffDefault(def.pellets, def.range));
+      if (fo) def.hit = { ...(def.hit ?? PLAIN_HIT), falloff: fo };
+      else if (def.hit) {
+        const { falloff: _off, ...rest } = def.hit;
+        def.hit = rest;
+      }
+    }
+  }
+  if (def.dual && !(p?.dual && p.dual.cadence > 0)) def.dual = { ...def.dual, cadence: dualCadence(def.rate) };
 }
 
 /** "a zombie", "an assault rifle". */
@@ -1279,6 +1322,8 @@ export class Game {
    */
   private quick: { gun: WeaponId; left: number; next?: WeaponId } | null = null;
   private quickQueued = false;
+  /** COMBAT: Quick Melee is held since its press started swinging (a release or a weapon asked for ends it). */
+  private quickHolding = false;
   /** Game time when Quick Melee can swing again (one press, one swing: no double hits). */
   private quickReadyAt = 0;
   /** GM Reloading off: rounds each bot has fired since its last reload pause, by weapon (bots follow the same rule). */
@@ -2646,6 +2691,8 @@ export class Game {
   /** Switch to a weapon the player has. Returns false if they do not have it. */
   selectWeapon(w: WeaponId): boolean {
     if (!this.owned.has(w) || this.dead) return false;
+    // COMBAT: a weapon asked for ends Quick Melee's held swinging (the swing under way finishes).
+    this.quickHolding = false;
     // A quick swing finishes first (it never lands on a lowered weapon); the weapon asked for comes up after it.
     if (this.quick) {
       this.quick.next = w === this.quick.gun ? undefined : w;
@@ -2745,7 +2792,7 @@ export class Game {
   /** Run the simulation for `seconds` straight away with fixed controls (tests). */
   simulate(input: Partial<Controls> & Actions, seconds: number): void {
     const { use, jump, reload, melee, weapon, cycle, lookX, lookY, ...held } = input;
-    Object.assign(this.controls, { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false, fire: false, aim: false, rise: 0 }, held);
+    Object.assign(this.controls, { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false, fire: false, aim: false, rise: 0, meleeHeld: false }, held);
     if (use) this.use();
     if (jump) this.jump();
     if (reload) this.reload();
@@ -2755,7 +2802,7 @@ export class Game {
     if (lookX || lookY) this.addLook(lookX ?? 0, lookY ?? 0);
     const n = Math.round(seconds / TICK);
     for (let i = 0; i < n; i++) this.tick(TICK);
-    Object.assign(this.controls, { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false, fire: false, aim: false });
+    Object.assign(this.controls, { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false, fire: false, aim: false, meleeHeld: false });
     this.updateHud();
     this.draw();
   }
@@ -4879,13 +4926,22 @@ export class Game {
     }
     // GM Reloading off ("Classic"): a magazine's rounds (a weapon picked up, carried in, topped up) join the ammunition.
     if (!reloadingOn(this.settings)) this.poolMagazines();
-    // GM Quick Melee: a press counts once, when it comes (never saved up for later).
+    // GM Quick Melee: a press counts once, when it comes (never saved up for later). Held (COMBAT), the swinging it
+    // started goes on until the key is let go.
     const quickPress = this.quickQueued;
     this.quickQueued = false;
+    if (!c.meleeHeld) this.quickHolding = false;
     // A quick swing under way: nothing else until it is done, then the gun is back in hand.
     if (this.quick) {
       this.quick.left -= dt;
-      if (this.quick.left <= 1e-9 && !this.swing) this.endQuick();
+      // COMBAT: Quick Melee held: the same close-up weapon swings again at its own pace (fire(), as every swing), with
+      // the gun still away; let go (or a weapon asked for), the swing under way finishes and the gun comes back.
+      const again = this.quickHolding && !this.quick.next && quickMeleeOn(this.settings) && !this.finished && !this.swimNow;
+      if (again && this.cooldown <= 1e-9 && !this.swing && isMelee(this.weapon)) {
+        this.quickSwing(this.defs[this.weapon]);
+        return;
+      }
+      if (this.quick.left <= 1e-9 && !this.swing && !(again && isMelee(this.weapon))) this.endQuick();
       return;
     }
     // Switching: lower the old weapon, then raise the new one.
@@ -4913,8 +4969,13 @@ export class Game {
       this.lowered = Math.max(0, this.lowered - dt / SWITCH_TIME);
       if (this.lowered > 0) return;
     }
-    // GM Quick Melee, the weapon up: the swing goes now (a reload under way or a bow's draw is let go for it).
-    if (quickPress && this.startQuick()) return;
+    // GM Quick Melee, the weapon up: the swing goes now (a reload under way or a bow's draw is let go for it). Held
+    // (COMBAT): it keeps swinging (see the quick swing above; a close-up weapon in hand swings again when ready).
+    if (quickPress && this.startQuick()) {
+      this.quickHolding = !!c.meleeHeld;
+      return;
+    }
+    if (this.quickHolding && isMelee(this.weapon) && this.startQuick()) return;
     const w = this.weapon;
     const def = this.defs[w];
     const ammoType = WEAPON_AMMO[w];
@@ -4994,8 +5055,9 @@ export class Game {
     }
     // A semi-automatic weapon (Weapon Studio) fires once a press: held fire waits to be let go (not with aim help, which holds it).
     if (def.semi && this.semiHeld && this.burstLeft === 0 && !(this.assistFire && !this.controls.fire)) return;
-    // A burst goes on by itself once started (weapon library weapons that fire bursts).
-    if ((c.fire || this.burstLeft > 0) && this.cooldown <= 1e-9) {
+    // A burst goes on by itself once started (weapon library weapons that fire bursts). COMBAT: fire held with a melee
+    // weapon swings again at its pace, never before the last swing has landed all its strikes (none is lost).
+    if ((c.fire || this.burstLeft > 0) && this.cooldown <= 1e-9 && !(this.swing && isMelee(w))) {
       // Carry over only the part of this tick past the moment it was ready (not a longer wait, such as a reload).
       const over = this.cooldown > -dt ? Math.min(0, this.cooldown) : 0;
       this.fire(def);
@@ -5071,13 +5133,22 @@ export class Game {
     this.cooldown = 0;
     this.swing = null;
     feelSettleWeapon(this.kick);
+    this.quick = { gun, left: 0 };
+    this.quickSwing(def);
+    return true;
+  }
+
+  /**
+   * GM Quick Melee: one swing of the close-up weapon in hand during a quick swing (the first, and each one more while
+   * the key is held): fire(), the very swing the weapon makes in hand; the gun waits for it, then the rest.
+   */
+  private quickSwing(def: WeaponDef): void {
     const frames = def.frames.reduce((t, [, d]) => t + d, 0);
     const strikes = Math.max(def.hitAt ?? 0, ...(def.moreHits ?? []));
     const length = Math.max(frames, strikes, TICK);
-    this.quick = { gun, left: length };
+    if (this.quick) this.quick.left = length;
     this.fire(def);
     this.quickReadyAt = this.time + Math.max(def.rate, length) + QUICK_MELEE_REST;
-    return true;
   }
 
   /** GM Quick Melee: the swing is done; the gun is in hand again at once (or the weapon asked for during it comes up). */
@@ -5103,6 +5174,7 @@ export class Game {
     if (gun && this.quick && this.owned.has(this.quick.gun)) this.weapon = this.quick.gun;
     this.quick = null;
     this.quickQueued = false;
+    this.quickHolding = false;
     this.quickReadyAt = 0;
   }
 
@@ -5351,11 +5423,18 @@ export class Game {
     feelStep(this.kick, f, dt, this.aimEase());
   }
 
-  /** A melee swing lands now (see fire): what is in reach in front of the player is hit. */
+  /**
+   * A melee swing lands now (see fire): what is in reach in front of the player is hit. COMBAT: a sweeping swing (a
+   * sword's, def.melee.arc) catches what is in reach across its arc, each body once (sweep); others strike along the aim.
+   */
   private strike(def: WeaponDef): void {
     const p = this.player;
     const eye = { x: p.x, y: p.y, z: p.eyeZ };
     const sway = this.sway();
+    if (def.melee && def.melee.arc > 0) {
+      this.sweep(this.me, def, eye, p.yaw + sway.yaw, p.pitch + sway.pitch);
+      return;
+    }
     for (let i = 0; i < def.pellets; i++) {
       const yaw = p.yaw + sway.yaw + (this.rand() * 2 - 1) * def.spread;
       const pitch = p.pitch + sway.pitch + (this.rand() * 2 - 1) * def.spread * 0.6;
@@ -5432,21 +5511,51 @@ export class Game {
       .finally(() => this.picturesLoading--);
   }
 
-  /** Where one shot (one pellet) goes and what it hurts: the nearest player, barrel, enemy or wall in its way. */
-  private resolveShot(shooter: Fighter, def: WeaponDef, eye: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }): void {
+  /**
+   * Where one shot (one pellet) goes and what it hurts: the nearest player, barrel, enemy or wall in its way.
+   *
+   * COMBAT (owner 2026-12-12): a bullet with penetration (def.penetration) goes on through each body it hurts into the
+   * next one behind it while it has some left, keeping `keep` percent of its damage each time; never the same body
+   * twice, and a boss (armoured) or a barrel stops it. Set to go through walls (`walls` cells), it goes through that
+   * much wall, floor or ceiling, never the open sky; otherwise they stop it, as every shot is stopped (trace).
+   * `sweep`: one line of a melee swing's arc (see sweep): bodies in `done` were struck by this swing already, and a
+   * line to the side leaves no mark on a wall. Returns the first body it hurt (null: none).
+   */
+  private resolveShot(
+    shooter: Fighter,
+    def: WeaponDef,
+    eye: { x: number; y: number; z: number },
+    d: { x: number; y: number; z: number },
+    sweep?: { done: Set<object>; side: boolean },
+  ): object | null {
     const mine = shooter === this.me;
     if (mine) this.firedWith = def.id;
+    const melee = isMelee(def.id);
     // Paintball Mode: a gun's shot is a paint ball (blue and green in turn), and it splats paint where it hits.
-    const paint: Paint | null = this.paintballOn && !isMelee(def.id) ? PAINTS[this.paintNext++ % 2] : null;
-    {
-      const wall = this.trace(eye, d, def.range);
-      const reach = wall ? wall.dist : def.range;
+    const paint: Paint | null = this.paintballOn && !melee ? PAINTS[this.paintNext++ % 2] : null;
+    const pen = def.penetration;
+    const done = sweep?.done ?? new Set<object>();
+    let through = pen ? Math.max(0, pen.enemies) : 0;
+    let walls = pen ? Math.max(0, pen.walls) : 0;
+    // This stretch of the shot starts at `o` (past a wall it went through), `came` map units along it; it still has
+    // `scale` of its damage; the last body it went through was `after` along this stretch.
+    let o = eye;
+    let came = 0;
+    let scale = 1;
+    let after = -1;
+    let amount = 0;
+    let rolled = false;
+    let first: object | null = null;
+    let wall = this.trace(o, d, def.range);
+    for (;;) {
+      const reach = wall ? wall.dist : def.range - came;
       // The nearest enemy in the way, if it is nearer than the wall.
       let target: Enemy | null = null;
       let at = reach;
       for (const e of this.enemies) {
-        const t = rayHitsEnemy(e, eye, d, at, isMelee(def.id) ? 4 : AIM_HELP, this.openBetween);
-        if (t !== null && t < at) {
+        if (done.has(e)) continue;
+        const t = rayHitsEnemy(e, o, d, at, melee ? 4 : AIM_HELP, this.openBetween);
+        if (t !== null && t < at && t >= after) {
           at = t;
           target = e;
         }
@@ -5454,9 +5563,9 @@ export class Game {
       // A barrel nearer than the enemy (or the wall) takes the shot.
       let barrel: Barrel | null = null;
       for (const b of this.barrels) {
-        if (b.gone) continue;
-        const t = rayHitsBody(b.x, b.y, b.z, BARREL_R, BARREL_H, eye, d, at, isMelee(def.id) ? 4 : AIM_HELP, this.openBetween);
-        if (t !== null && t < at) {
+        if (b.gone || done.has(b)) continue;
+        const t = rayHitsBody(b.x, b.y, b.z, BARREL_R, BARREL_H, o, d, at, melee ? 4 : AIM_HELP, this.openBetween);
+        if (t !== null && t < at && t >= after) {
           at = t;
           barrel = b;
         }
@@ -5465,56 +5574,126 @@ export class Game {
       let foe: Fighter | null = null;
       if (this.fighters.length > 1)
         for (const f of this.fighters) {
-          if (f === shooter || f.dead || f.left) continue;
-          const t = rayHitsBody(f.p.x, f.p.y, f.p.z, PLAYER_RADIUS + 0.04, PLAYER_HEIGHT, eye, d, at, isMelee(def.id) ? 3 : 1.5, this.openBetween);
-          if (t !== null && t < at) {
+          if (f === shooter || f.dead || f.left || done.has(f)) continue;
+          const t = rayHitsBody(f.p.x, f.p.y, f.p.z, PLAYER_RADIUS + 0.04, PLAYER_HEIGHT, o, d, at, melee ? 3 : 1.5, this.openBetween);
+          if (t !== null && t < at && t >= after) {
             at = t;
             foe = f;
           }
         }
-      const amount = Math.round(def.damage * (0.85 + this.rand() * 0.3) * (mine ? this.damageBoost(def.id) : 1));
+      // One damage roll a shot (a bullet that goes on keeps `scale` of it).
+      if (!rolled) {
+        amount = Math.round(def.damage * (0.85 + this.rand() * 0.3) * (mine ? this.damageBoost(def.id) : 1));
+        rolled = true;
+      }
+      const hurt = scale === 1 || amount <= 0 ? amount : Math.max(1, Math.round(amount * scale));
+      const dist = came + at;
       if (foe) {
-        const hz = Math.max(foe.p.z + 0.5, Math.min(foe.p.z + PLAYER_HEIGHT - 0.5, eye.z + d.z * at));
-        const hit = { x: eye.x + d.x * at, y: eye.y + d.y * at, z: hz };
-        if (mine) this.lastHit = { ...hit, dist: at, sky: false };
+        const hz = Math.max(foe.p.z + 0.5, Math.min(foe.p.z + PLAYER_HEIGHT - 0.5, o.z + d.z * at));
+        const hit = { x: o.x + d.x * at, y: o.y + d.y * at, z: hz };
+        if (mine) this.lastHit = { ...hit, dist, sky: false };
         if (paint) this.paintShot(shooter, eye, hit, paint);
         this.effects.push({ kind: paint ?? 'blood', x: hit.x - d.x * 0.1, y: hit.y - d.y * 0.1, z: hit.z * UNIT, age: 0 });
-        const h = this.studioHit(def, amount, at, eye.z + d.z * at, foe.p.z + PLAYER_HEIGHT, PLAYER_HEIGHT, mine);
+        const h = this.studioHit(def, hurt, dist, o.z + d.z * at, foe.p.z + PLAYER_HEIGHT, PLAYER_HEIGHT, mine);
         this.hurtFighter(foe, h, shooter, this.defs[def.id].name.toLowerCase());
-        return;
-      }
-      if (barrel) {
-        const hit = { x: eye.x + d.x * at, y: eye.y + d.y * at, z: eye.z + d.z * at, dist: at, sky: false };
+      } else if (barrel) {
+        const hit = { x: o.x + d.x * at, y: o.y + d.y * at, z: o.z + d.z * at, dist, sky: false };
         if (mine) this.lastHit = hit;
         if (paint) this.paintShot(shooter, eye, hit, paint);
         this.addPuff(hit, d, paint);
-        const h = this.studioHit(def, amount, at, 0, null, 0, mine);
+        const h = this.studioHit(def, hurt, dist, 0, null, 0, mine);
         if (this.isGuest) this.net!.event({ k: 'hit', what: 'barrel', id: barrel.id, a: h, how: '', w: def.id, s: this.shots });
         else this.hurtBarrel(barrel, h, false, shooter.slot);
-        return;
-      }
-      if (target) {
-        const hit = { x: eye.x + d.x * at, y: eye.y + d.y * at, z: Math.max(target.z + 0.5, Math.min(target.z + target.def.height - 0.5, eye.z + d.z * at)) };
-        if (mine) this.lastHit = { ...hit, dist: at, sky: false, enemy: target.id };
+      } else if (target) {
+        const hit = { x: o.x + d.x * at, y: o.y + d.y * at, z: Math.max(target.z + 0.5, Math.min(target.z + target.def.height - 0.5, o.z + d.z * at)) };
+        if (mine) this.lastHit = { ...hit, dist, sky: false, enemy: target.id };
         if (paint) this.paintShot(shooter, eye, hit, paint);
         if (paint || target.def.blood !== 'none')
           this.effects.push({ kind: paint ?? target.def.blood, x: hit.x - d.x * 0.1, y: hit.y - d.y * 0.1, z: hit.z * UNIT, age: 0 });
-        const h = this.studioHit(def, amount, at, eye.z + d.z * at, target.z + target.def.height, target.def.height, mine);
+        const h = this.studioHit(def, hurt, dist, o.z + d.z * at, target.z + target.def.height, target.def.height, mine);
         if (this.isGuest) this.net!.event({ k: 'hit', what: 'enemy', id: target.id, a: h, how: '', w: def.id, s: this.shots });
         else {
           this.hurtEnemy(target, h, shooter);
           this.studioImpact(def, target, d.x, d.y, shooter);
+          this.meleeImpact(def, target, d.x, d.y);
         }
-        return;
+      }
+      const body: object | null = foe ?? barrel ?? target;
+      if (body) {
+        first ??= body;
+        done.add(body);
+        // On through it into the next one behind, while the bullet has some penetration left (not through a boss or a barrel).
+        if (through > 0 && !barrel && !(target && this.bosses.has(target.id))) {
+          through--;
+          scale *= pen!.keep / 100;
+          after = at;
+          continue;
+        }
+        return first;
       }
       if (!wall) {
-        if (paint) this.paintShot(shooter, eye, { x: eye.x + d.x * reach, y: eye.y + d.y * reach, z: eye.z + d.z * reach }, paint);
-        return;
+        if (paint && !first) this.paintShot(shooter, eye, { x: o.x + d.x * reach, y: o.y + d.y * reach, z: o.z + d.z * reach }, paint);
+        return first;
       }
-      if (mine) this.lastHit = wall;
+      // Through a wall, floor or ceiling, when the weapon is set for it (never into the open sky).
+      if (walls > 0 && !wall.sky) {
+        const out = this.wallExit(wall, d, walls);
+        if (out) {
+          if (!sweep?.side) this.addPuff(wall, d, paint);
+          walls -= out.thick;
+          scale *= pen!.keep / 100;
+          came += wall.dist + out.thick;
+          o = { x: out.x, y: out.y, z: out.z };
+          after = -1;
+          wall = this.trace(o, d, def.range - came);
+          continue;
+        }
+      }
+      if (sweep?.side) return first;
+      if (mine) this.lastHit = came > 0 ? { ...wall, dist: came + wall.dist } : wall;
       if (paint) this.paintShot(shooter, eye, wall, paint);
       if (!wall.sky) this.addPuff(wall, d, paint);
+      return first;
     }
+  }
+
+  /** COMBAT: where a shot set to go through walls comes out of the one it struck (within `most` cells of solid), or null. */
+  private wallExit(hit: Hit, d: { x: number; y: number; z: number }, most: number): { x: number; y: number; z: number; thick: number } | null {
+    for (let t = WALL_STEP; t <= most + 1e-9; t += WALL_STEP) {
+      const x = hit.x + d.x * t;
+      const y = hit.y + d.y * t;
+      const z = hit.z + d.z * t;
+      const what = this.pointAt(x, y, z);
+      if (what === 'sky') return null;
+      if (what === 'open') return { x, y, z, thick: t };
+    }
+    return null;
+  }
+
+  /**
+   * COMBAT: a sweeping melee swing (def.melee.arc > 0, a sword's): lines across its arc from the middle out, each finding
+   * what is in reach in its way as one line does (resolveShot: its damage, reach, walls, floors and aim help); every body
+   * is struck once, and no more than `targets` of them. Returns how many were struck.
+   */
+  private sweep(shooter: Fighter, def: WeaponDef, eye: { x: number; y: number; z: number }, yaw: number, pitch: number): number {
+    const m = def.melee!;
+    const half = (Math.min(180, m.arc) * Math.PI) / 360;
+    const n = Math.max(1, Math.ceil(m.arc / 2 / SWEEP_STEP));
+    const done = new Set<object>();
+    let struck = 0;
+    for (let i = 0; i <= 2 * n && struck < m.targets; i++) {
+      const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+      if (this.resolveShot(shooter, def, eye, this.aim(yaw + (k * half) / n, pitch), { done, side: i > 0 })) struck++;
+    }
+    return struck;
+  }
+
+  /** COMBAT: a melee blow on an enemy still standing (host): its style's knockback and stagger (def.melee; a knife's: none). */
+  private meleeImpact(def: WeaponDef, e: Enemy, dx: number, dy: number): void {
+    const m = def.melee;
+    if (!m || e.mode === 'dead' || !isMelee(def.id)) return;
+    if (m.stagger > 0 && this.rand() * 100 < m.stagger) this.brain.flinch(e);
+    if (m.knockback > 0) this.brain.knock(e, dx, dy, m.knockback);
   }
 
   /** Paintball Mode: a shot's paint ball, from the shooter's gun (another's: their eye) to `to` (height in height steps). */
@@ -9111,6 +9290,11 @@ export class Game {
       this.rockets.push(this.makeShot(def, f.slot, eye, this.aim(yaw, pitch), 1, 1));
       return wait;
     }
+    // COMBAT: a bot's sword sweeps as the player's does.
+    if (isMelee(def.id) && def.melee && def.melee.arc > 0) {
+      this.sweep(f, def, eye, yaw, pitch);
+      return wait;
+    }
     for (let i = 0; i < def.pellets; i++) {
       const d = this.aim(yaw + (this.rand() * 2 - 1) * def.spread, pitch + (this.rand() * 2 - 1) * def.spread * 0.6);
       this.resolveShot(f, def, eye, d);
@@ -9788,7 +9972,8 @@ export class Game {
             .sort((p, q) => shotOf(q) - shotOf(p))[0];
     if (!def || !this.guestFired(f, t, def.id, s)) return 0;
     const shot = t.fired.get(s)!;
-    if (shot.hits >= def.pellets) return 0;
+    // COMBAT: a pellet, a bullet going on through enemies, or a sword's sweep may each hurt more than one.
+    if (shot.hits >= hitsPerShot(def)) return 0;
     if (!this.sawIt(f, t, target, x, y, z, h, r, def.range)) return Math.hypot(t.said.x - t.x, t.said.y - t.y) > 0.5 ? -1 : 0;
     shot.hits++;
     return Math.max(1, Math.round(Math.min(a, this.guestHitMost(t, def))));

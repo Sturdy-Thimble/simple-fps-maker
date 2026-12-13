@@ -1986,9 +1986,9 @@ The weapon library: firearms, bows, melee, thrown, energy and magic weapons from
 | `filter.kind` | `'firearm' \| 'shotgun' \| 'launcher' \| 'energy' \| 'magic' \| 'melee' \| 'bow' \| 'crossbow' \| 'thrown'` | optional | How it is used. |
 | `filter.base` | `string` | optional | The game's own weapon it works like, e.g. 'sniper'. |
 
-Returns: { id, type, name, kind, base, group, pack, packs, tags, ammo, numbers, scope?, burst?, spinUp?, pellets?, heavyDamage?, notes }[]: type is what placeThing takes; base is the game's own weapon it works like (its number key); numbers are its damage, shots per second, magazine, reload, range and start in this project
+Returns: { id, type, name, kind, base, group, pack, packs, tags, ammo, numbers, scope?, burst?, spinUp?, pellets?, heavyDamage?, combat, notes }[]: type is what placeThing takes; base is the game's own weapon it works like (its number key); numbers are its damage, shots per second, magazine, reload, range and start in this project; combat is { category, dual: { allowed, cadence }, penetration?: { enemies, keep, walls }, melee?: { style, arc, targets, knockback, stagger } } as the weapon comes
 
-A pack weapon works like its base (a pistol, a bow, the knife…) with its own pictures, numbers and sound. Change its numbers or start with it: setGameSettings({ weapons: { [id]: { damage: 30, start: true } } }). Melee weapons with a heavy attack use it on the aim control (right mouse button). Thrown weapons use their own ammunition (rocks, javelins, stars, darts, blowdarts, harpoons): their pickups give some.
+A pack weapon works like its base (a pistol, a bow, the knife…) with its own pictures, numbers and sound. Change its numbers or start with it: setGameSettings({ weapons: { [id]: { damage: 30, start: true } } }). Melee weapons with a heavy attack use it on the aim control (right mouse button). Thrown weapons use their own ammunition (rocks, javelins, stars, darts, blowdarts, harpoons): their pickups give some. Snipers and high-powered rifles go through enemies (combat.penetration); swords sweep across several enemies, clubs knock back, spears thrust (combat.melee). Change the pellets, spread, falloff, penetration or swing: setGameSettings({ weapons: { shotgun: { pellets: 10, spread: 6, falloff: { start: 6, end: 20, min: 40 } }, sniper: { penetration: { enemies: 1, keep: 50, walls: 0 } } } }).
 
 ```js
 sfm.weapons({ group: 'Pistols' }).map((w) => w.id)
@@ -3229,7 +3229,7 @@ Hold controls for some seconds of game time (runs at once), then draw a frame.
 
 | Argument | Type | Default | Means |
 | --- | --- | --- | --- |
-| `controls` | `{ … }` | required | Held: forward, strafe, turn (−1 to 1), pitch (look down −1 / up 1), run, fire, aim (booleans), rise (swim up 1 / down −1). Pressed once: use, jump, reload, melee (Quick Melee), weapon (an id), cycle (1 or −1), lookX, lookY. |
+| `controls` | `{ … }` | required | Held: forward, strafe, turn (−1 to 1), pitch (look down −1 / up 1), run, fire, aim (booleans), rise (swim up 1 / down −1), meleeHeld (Quick Melee held: it keeps swinging). Pressed once: use, jump, reload, melee (Quick Melee), weapon (an id), cycle (1 or −1), lookX, lookY. |
 | `seconds` | `number` | required | How long, 0 to 600. |
 
 Returns: GameState

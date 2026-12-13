@@ -230,7 +230,27 @@ export function TouchControls({
       {btn('use', 'Use: doors, switches and reading', (g) => g.use())}
       {btn('reload', 'Reload', (g) => g.reload())}
       {btn('switch', 'Next weapon', (g) => g.cycleWeapon(1))}
-      {melee && btn('melee', 'Quick melee', (g) => g.quickMelee())}
+      {melee && (
+        // COMBAT: Quick Melee held keeps swinging the close-up weapon at its pace; let go, it stops after the swing under way.
+        <button
+          className="touch-btn melee"
+          style={place(layout, 'melee')}
+          aria-label="Quick melee"
+          data-testid="touch-melee"
+          onPointerDown={(e) => {
+            (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+            tap((g) => {
+              g.quickMelee();
+              g.controls.meleeHeld = true;
+            })(e);
+          }}
+          onPointerUp={() => game.current && (game.current.controls.meleeHeld = false)}
+          onPointerCancel={() => game.current && (game.current.controls.meleeHeld = false)}
+          onLostPointerCapture={() => game.current && (game.current.controls.meleeHeld = false)}
+        >
+          {ICON.melee(BASE.melee * layout.size)}
+        </button>
+      )}
       {aim?.can && (
         <button
           className={`touch-btn aim${aim.on ? ' on' : ''}`}

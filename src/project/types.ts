@@ -738,6 +738,17 @@ export interface WeaponSettings {
   feel?: FeelOverrides;
   /** How its shots sound in the environmental audio: volume, reverb, range, pitch variation… Absent: as it comes. */
   sound?: SoundTweak;
+  // ---- COMBAT (owner 2026-12-12; src/project/weaponMeta.ts): each kept only when the creator changed it (absent: as it comes).
+  /** Guns: pellets in each shot. */
+  pellets?: number;
+  /** Guns: how far each pellet or bullet may stray, in degrees. */
+  spread?: number;
+  /** Guns: damage falling off with distance (full up to `start` cells, `min` percent at `end`); null: none. */
+  falloff?: { start: number; end: number; min: number } | null;
+  /** Guns: bullets going on through enemies (more enemies, damage kept for each in percent, cells of wall). */
+  penetration?: { enemies: number; keep: number; walls: number };
+  /** Melee weapons: how the swing works (style, width in degrees, most targets, knockback in cells, stagger chance). */
+  melee?: { style: 'slash' | 'sweep' | 'chop' | 'blunt' | 'thrust' | 'punch' | 'saw'; arc: number; targets: number; knockback: number; stagger: number };
 }
 
 /** An enemy's normal numbers, set by the creator. Placed enemies can override them. */

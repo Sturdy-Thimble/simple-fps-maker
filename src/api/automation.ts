@@ -162,6 +162,8 @@ import { PLACEABLE, isEnemy, isSwitch, isThingType, isWallThing, thingInfo, type
 import { AMMO_NAMES, DIFFICULTIES, WEAPON_AMMO, WEAPON_IDS, isMelee, isWeapon, weaponSettingsOf, withWeaponSettings } from '../project/rules';
 import { goreOn, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
 import { LEFT_OUT_WEAPONS, PACK_WEAPON_LIST, findPackWeapons, getPackWeapon, type PackWeaponKind } from '../assets/weaponPacks';
+import { WEAPONS as WEAPON_DEFS } from '../runtime/weapons';
+import { MELEE_STYLE_IDS } from '../project/weaponMeta';
 import { renameSettingsPatch, thingTypeId, weaponId } from '../assets/renamed';
 import { AIM_STYLES } from '../project/aiming';
 import { ACTION_KINDS as FEEL_ACTIONS, CASING_KINDS, DISCHARGES, EJECT_WHEN, FEEL_GROUPS, RELOAD_MOVES, kindFeel } from '../project/feel';
@@ -2068,6 +2070,7 @@ const api = {
         ...(p.stats.spinUp ? { spinUp: p.stats.spinUp } : {}),
         ...(p.stats.pellets ? { pellets: p.stats.pellets } : {}),
         ...(p.stats.heavyDamage ? { heavyDamage: p.stats.heavyDamage } : {}),
+        combat: combatOf(p.id as WeaponId),
         notes: p.notes,
       };
     });
@@ -3238,6 +3241,21 @@ const api = {
 
 type DeepPartial<T> = { [K in keyof T]?: NonNullable<T[K]> extends object ? DeepPartial<NonNullable<T[K]>> : T[K] };
 
+/**
+ * COMBAT (src/project/weaponMeta.ts): a weapon's category, dual wielding, bullets going through enemies and swing, as
+ * the game makes it (before Game settings changes).
+ */
+function combatOf(id: WeaponId) {
+  const d = (WEAPON_DEFS as Record<string, (typeof WEAPON_DEFS)[WeaponId] | undefined>)[id];
+  if (!d) return null;
+  return {
+    category: d.category ?? null,
+    dual: d.dual ? { ...d.dual } : { allowed: false, cadence: 0 },
+    ...(d.penetration ? { penetration: { ...d.penetration } } : {}),
+    ...(d.melee ? { melee: { ...d.melee } } : {}),
+  };
+}
+
 /** Search words for creatures() and props(). */
 function libraryWords(search: unknown): string[] {
   if (search === undefined) return [];
@@ -3856,6 +3874,31 @@ function checkFeel(path: string, v: unknown): void {
   }
 }
 
+/** COMBAT: what a weapon's Game settings may change of its shots and swing (src/project/weaponMeta.ts). */
+const COMBAT_KEYS = ['pellets', 'spread', 'falloff', 'penetration', 'melee'] as const;
+
+function checkCombat(path: string, k: (typeof COMBAT_KEYS)[number], v: unknown): void {
+  if (v === null) return;
+  const nums = (o: unknown, keys: readonly string[], need: boolean) => {
+    if (!isObject(o)) bad(`setGameSettings: ${path} must be an object or null, not ${shown(o)}.`);
+    for (const key of Object.keys(o)) if (!keys.includes(key)) bad(`setGameSettings: ${path} has no "${key}".${didYouMean(key, keys)} It has: ${keys.join(', ')}.`);
+    for (const key of keys) {
+      const x = o[key];
+      if (x === undefined ? need : typeof x !== 'number' || !Number.isFinite(x)) bad(`setGameSettings: ${path}.${key} must be a number, not ${shown(x)}.`);
+    }
+  };
+  if (k === 'pellets' || k === 'spread') {
+    if (typeof v !== 'number' || !Number.isFinite(v)) bad(`setGameSettings: ${path} must be a number or null (as it comes), not ${shown(v)}.`);
+  } else if (k === 'falloff') nums(v, ['start', 'end', 'min'], true);
+  else if (k === 'penetration') nums(v, ['enemies', 'keep', 'walls'], false);
+  else {
+    if (!isObject(v)) bad(`setGameSettings: ${path} must be an object or null (as it comes), not ${shown(v)}.`);
+    oneOfOr(v.style, MELEE_STYLE_IDS, `setGameSettings: ${path}.style`);
+    const { style: _style, ...rest } = v;
+    nums(rest, ['arc', 'targets', 'knockback', 'stagger'], false);
+  }
+}
+
 function checkSettings(patch: Record<string, unknown>, base: GameSettings): void {
   if (!isObject(patch)) bad(`setGameSettings needs an object like { enemies: { zombie: { health: 40 } } }, not ${shown(patch)}.`);
   for (const k of Object.keys(patch))
@@ -3876,6 +3919,12 @@ function checkSettings(patch: Record<string, unknown>, base: GameSettings): void
         // A weapon's feel (recoil, cases, handling): only the parts changed, checked against every part it can have.
         if (generic === 'weapons.*' && k === 'feel') {
           checkFeel(`${path}.feel`, sub);
+          continue;
+        }
+        // COMBAT: a weapon's pellets, spread, falloff, penetration and swing (absent until changed; null: as it comes, and
+        // for falloff: none).
+        if (generic === 'weapons.*' && (COMBAT_KEYS as readonly string[]).includes(k)) {
+          checkCombat(`${path}.${k}`, k as (typeof COMBAT_KEYS)[number], sub);
           continue;
         }
         // PWR: a timed power-up may last until the end of the round or the entire game (null: its seconds again).

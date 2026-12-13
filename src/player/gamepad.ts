@@ -196,7 +196,7 @@ export function savePadSettings(s: PadSettings): void {
 
 /** What the controller works in the game. */
 export interface PadTarget {
-  controls: { forward: number; strafe: number; run: boolean; fire: boolean; aim?: boolean; rise?: number };
+  controls: { forward: number; strafe: number; run: boolean; fire: boolean; aim?: boolean; rise?: number; meleeHeld?: boolean };
   paused: boolean;
   addLook(dx: number, dy: number): void;
   jump(): void;
@@ -302,7 +302,7 @@ export class Gamepads {
    */
   private firstRead: boolean;
   /** Which controls the controller is holding, so it lets go of them (and only them) when released. */
-  private held = { move: false, fire: false, aim: false, run: false, rise: false };
+  private held = { move: false, fire: false, aim: false, run: false, rise: false, melee: false };
 
   constructor(
     private source: () => readonly (Gamepad | null)[] = () => (typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []),
@@ -400,6 +400,12 @@ export class Gamepads {
       if (hit('use')) g.use();
       if (hit('reload')) g.reload();
       if (hit('melee')) g.quickMelee?.();
+      // COMBAT: Quick Melee held keeps swinging (out of deep water, where R3 swims down: the game swings only out of it).
+      const melee = any('melee');
+      if (melee || this.held.melee) {
+        c.meleeHeld = melee;
+        this.held.melee = melee;
+      }
       if (hit('next')) g.cycleWeapon(1);
       if (hit('prev')) g.cycleWeapon(-1);
       if (hit('light')) g.toggleFlashlight();
@@ -420,8 +426,9 @@ export class Gamepads {
       if (this.held.aim) g.setAim('pad', false);
       if (this.held.run) c.run = false;
       if (this.held.rise) c.rise = 0;
+      if (this.held.melee) c.meleeHeld = false;
     }
-    this.held = { move: false, fire: false, aim: false, run: false, rise: false };
+    this.held = { move: false, fire: false, aim: false, run: false, rise: false, melee: false };
   }
 
   /** A short rumble (when hurt), on controllers that can. */

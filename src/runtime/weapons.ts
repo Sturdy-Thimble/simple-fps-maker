@@ -7,7 +7,8 @@
 import type { WeaponId } from '../project/things';
 import type { ArcherySettings } from '../project/types';
 import { onProjectWeapons, PACK_WEAPON_LIST, type PackWeapon } from '../assets/weaponPacks';
-import { defaultFeel, resolveFeel, type FeelSource, type WeaponFeel } from '../project/feel';
+import { defaultFeel, feelKindOf, resolveFeel, type FeelKind, type FeelSource, type WeaponFeel } from '../project/feel';
+import { dualDefault, meleeDefault, meleeStyleOf, penetrationDefault, type DualMeta, type MeleeMeta, type PenetrationMeta } from '../project/weaponMeta';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -91,6 +92,18 @@ export interface WeaponDef {
    * (a Weapon Studio weapon's with its design's changes). game.ts puts the creator's Game settings changes over it.
    */
   feel?: WeaponFeel;
+  // ---- COMBAT (owner 2026-12-12; src/project/weaponMeta.ts): every weapon's, its kind's as it comes, its data's own when set.
+  /** What kind of weapon it is (src/project/feel.ts feelKindOf: pistol, revolver, shotgun, sniper, melee…). */
+  category?: FeelKind;
+  /**
+   * Two can be carried, one in each hand (the dual-wielding code reads this): `allowed`, and `cadence`, the seconds
+   * between one hand's shot and the other's (each hand still waits its own `rate` between its own shots).
+   */
+  dual?: DualMeta;
+  /** Bullets go on through an enemy into the next ones behind it (game.ts resolveShot). Absent: they stop at the first. */
+  penetration?: PenetrationMeta;
+  /** Melee weapons: how the swing works (game.ts strike): its style, width, most targets, knockback and stagger. */
+  melee?: MeleeMeta;
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -228,8 +241,31 @@ export function feelSourceOf(def: WeaponDef, p?: PackWeapon): FeelSource {
     thrown: !!def.thrown,
   };
 }
-// The game's own weapons' feel, from their categories.
-for (const w of Object.values(WEAPONS)) w.feel = defaultFeel(feelSourceOf(w));
+/**
+ * COMBAT: a weapon's category, dual wielding, penetration and swing: its kind's as it comes (src/project/weaponMeta.ts),
+ * or what its library entry's data sets. A Weapon Studio weapon's design then has the last word (studioWeaponDef).
+ */
+export function applyCombatMeta(def: WeaponDef, p?: PackWeapon): WeaponDef {
+  const src = feelSourceOf(def, p);
+  const kind = feelKindOf(src);
+  def.category = kind;
+  const dual = dualDefault(kind, p?.tags, def.rate);
+  def.dual = p?.dual ? { allowed: p.dual.allowed, cadence: p.dual.cadence > 0 ? p.dual.cadence : dual.cadence } : dual;
+  const pen = p?.penetration ?? (def.projectile || src.melee ? undefined : penetrationDefault(kind, src.base));
+  if (pen && (pen.enemies > 0 || pen.walls > 0)) def.penetration = pen;
+  else delete def.penetration;
+  if (src.melee) {
+    const style = meleeStyleOf({ id: def.id, base: src.base, profile: p?.profile, group: p?.group, tags: p?.tags, category: p?.studio?.category });
+    def.melee = p?.melee ?? meleeDefault(style, def.damage);
+  } else delete def.melee;
+  return def;
+}
+
+// The game's own weapons' feel, from their categories (and their category, dual wielding, penetration and swing).
+for (const w of Object.values(WEAPONS)) {
+  w.feel = defaultFeel(feelSourceOf(w));
+  applyCombatMeta(w);
+}
 
 /** Seconds to lower one weapon and raise the next. */
 export const SWITCH_TIME = 0.16;
@@ -307,8 +343,9 @@ export function packWeaponDef(p: PackWeapon, base: WeaponDef): WeaponDef {
     def.quiet = true;
     def.flash = 0;
   }
+  if (p.semi) def.semi = true;
   def.feel = defaultFeel(feelSourceOf(def, p));
-  return def;
+  return applyCombatMeta(def, p);
 }
 
 // Every pack weapon of the weapon library, made from its base (their ids are carried as WeaponId).
@@ -340,6 +377,12 @@ export function studioWeaponDef(p: PackWeapon, base: WeaponDef): WeaponDef {
   else delete def.scope;
   // Its feel: its category's, scaled by its numbers, with the design's own recoil, cases and handling on top.
   def.feel = resolveFeel(defaultFeel(feelSourceOf(def, p)), st.feel);
+  applyCombatMeta(def, p);
+  // COMBAT: a design's numbers are its own: its bullets go through enemies only with its Pierce set, and a swing's
+  // knockback and stagger are its Hit numbers (def.hit), not its style's.
+  if (st.penetration && st.penetration.enemies > 0) def.penetration = { ...st.penetration };
+  else delete def.penetration;
+  if (def.melee) def.melee = { ...def.melee, knockback: 0, stagger: 0 };
   return def;
 }
 
