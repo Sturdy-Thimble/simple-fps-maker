@@ -7,6 +7,7 @@
  */
 import { isLookId, isSoundId } from './media';
 import { BARREL_LIMITS, DEFAULT_BARRELS, DEFAULT_HAZARDS, DEFAULT_POWERS, HAZARD_LIMIT, POWERS, isTimed } from './powers';
+import { HEALTH_CAP } from './health';
 import { DEFAULT_MULTIPLAYER, normalizeMultiplayer } from './multiplayer';
 import { DEFAULT_FLASHLIGHT, normalizeFlashlight } from './flashlight';
 import { DEFAULT_HANDS, normalizeHands } from './hands';
@@ -684,7 +685,8 @@ export const LIMITS = {
   percent: [0, 500],
   enemyCount: [0, 100],
   pickupCount: [0, 100],
-  startHealth: [1, 200],
+  // SV (owner 2026-12-12): never above the health cap (an older project's higher start loads as the cap).
+  startHealth: [1, HEALTH_CAP],
   weapon: {
     damage: [0, 1000],
     shotsPerSecond: [0.2, 30],

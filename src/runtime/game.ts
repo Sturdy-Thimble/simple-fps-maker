@@ -130,6 +130,7 @@ import { DEFAULT_HANDS, handsFor } from '../project/hands';
 import { PLAYER_COLORS, appearsInMode, type MatchMode, type PlayMode } from '../project/multiplayer';
 import { GUEST_EVENTS, HOST_EVENTS, r2, r3, type NetEnemy, type NetEvent, type NetLink, type NetSnapshot, type NetState } from '../net/protocol';
 import { DOWNED_SECONDS, REVIVE_HEALTH, enemyScale } from '../project/multiplayer';
+import { HEALTH_CAP, capHealth } from '../project/health';
 import { PLAYER_CAP } from '../project/mapTypes';
 import type { NetSync } from '../net/protocol';
 import { Renderer, TEX_SIZE, skyLook, type FrameInput, type OverlayItem, type Preset } from './renderer';
@@ -189,7 +190,7 @@ import { nextGoal, type StuckRoute } from './stuckHelp';
 import { ASSIST_RANGE, assistFollow, assistScale, pickAssistTarget, type AssistPick, type AssistTarget, type AssistView } from './aimassist';
 import { assistFor, controllerOf } from '../project/controller';
 import { nextGoal as solverNextGoal } from '../project/playable/nextGoal';
-import { FALLBACK_MELEE, goreOn, meleeFor, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
+import { FALLBACK_MELEE, goreOn, meleeFor, paintballOn, quickMeleeOn, reloadingOn, savingOf } from '../project/gameMode';
 import { dualCadence, falloffDefault, hitsPerShot } from '../project/weaponMeta';
 import { doorsStayOpenOn } from '../project/gameMode';
 
@@ -206,7 +207,11 @@ const DOOR_WAIT = 4; // seconds a door stays open
  */
 const DOOR_STAYS = -1e6;
 const BUTTON_WAIT = 6; // seconds a door opened by a button stays open
-const MAX_HEALTH = 100;
+/**
+ * SV (owner 2026-12-12): what health packs, medkits, vials, health stations, healing light, a refill and a revive fill up to:
+ * the health cap (133). Nothing raises the player above it (the `health` setter holds it there too).
+ */
+const MAX_HEALTH = HEALTH_CAP;
 /** How close (map units) the player must step to a teleporter to use it. */
 const TELEPORT_REACH = 0.4;
 /** A barrel: its radius and height (height steps). */
@@ -1356,7 +1361,14 @@ export class Game {
   readonly allowJump: boolean;
   private carry: PlayerCarry | null;
   // Player condition and weapons.
-  health = MAX_HEALTH;
+  private hp = 100;
+  /** SV (owner 2026-12-12): the player's health, never above HEALTH_CAP whatever sets it (a pack, a save, a carry, a test). */
+  get health(): number {
+    return this.hp;
+  }
+  set health(v: number) {
+    this.hp = capHealth(v);
+  }
   armor = 0;
   get dead(): boolean {
     return this.me.dead;
@@ -2179,8 +2191,9 @@ export class Game {
     } else if (t.type === 'exit') {
       this.exits.push({ x: t.x, y: t.y, z, light, lift: liftAt(this.lifts, f, Math.floor(t.x), Math.floor(t.y)) ?? undefined });
     } else if (t.type === 'checkpoint') {
-      // Alone and in co-op only (deathmatch, team and horde have no way through a map): checkpointsActive.
-      if (!checkpointsActive(this.mode)) return;
+      // Alone and in co-op only (deathmatch, team and horde have no way through a map): checkpointsActive. SV: and not
+      // alone in a game whose Saving rule is saves only.
+      if (!this.checkpointsHere) return;
       this.checkpointNumbers ??= new Map(checkpointsOf(this.level).map((c) => [c.thing.id, c.n]));
       const n = this.checkpointNumbers.get(t.id);
       if (!n) return;
@@ -3106,7 +3119,7 @@ export class Game {
 
   /** Set health and armor directly (tests and the debug panel). */
   setCondition(health: number, armor?: number): void {
-    this.health = Math.max(0, Math.min(200, Math.round(health)));
+    this.health = Math.max(0, Math.min(HEALTH_CAP, Math.round(health)));
     if (armor !== undefined) this.armor = Math.max(0, Math.min(100, Math.round(armor)));
     this.dead = this.health <= 0;
   }
@@ -4489,9 +4502,11 @@ export class Game {
     switch (id) {
       case 'mega':
       case 'health_bonus': {
-        if (id === 'mega' && this.health >= s.max) return false;
+        // SV: up to its "Up to", never above the health cap.
+        const top = capHealth(s.max);
+        if (id === 'mega' && this.health >= top) return false;
         const before = this.health;
-        this.health = Math.max(this.health, Math.min(s.max, this.health + s.amount));
+        this.health = Math.max(this.health, Math.min(top, this.health + s.amount));
         this.onMessage(`${info.name}: +${this.health - before} health.`);
         break;
       }
@@ -4511,7 +4526,7 @@ export class Game {
         this.onMessage('Computer map: the whole map shows on the automap (Tab).');
         break;
       case 'berserk':
-        this.health = Math.max(this.health, s.max);
+        this.health = Math.max(this.health, capHealth(s.max));
         this.startPower(id, span);
         if (this.owned.has('knife')) this.selectWeapon('knife');
         else if (this.owned.has('axe')) this.selectWeapon('axe');
@@ -7131,7 +7146,7 @@ export class Game {
         this.play('charge');
       } else if (powerOfThing(pk.type)) {
         const id = powerOfThing(pk.type)!.id;
-        if (dry) return id !== 'mega' || this.health < this.settings.powerups.mega.max;
+        if (dry) return id !== 'mega' || this.health < capHealth(this.settings.powerups.mega.max);
         if (!this.takePower(id, pk.lasts)) return false;
       } else return false;
       return true;
@@ -10193,7 +10208,8 @@ export class Game {
   /** NET: horde, between waves: this player's ammo (and health) back, the bots' health, and each guest's (they refill themselves). */
   private refill(what: 'ammo' | 'all'): void {
     if (!this.dead) this.refillSelf(what);
-    for (const f of this.fighters) if (f.kind === 'bot' && !f.dead && what === 'all') f.health = Math.max(f.health, 100);
+    // SV: a refill is full health, the cap (the player's own refillSelf does the same).
+    for (const f of this.fighters) if (f.kind === 'bot' && !f.dead && what === 'all') f.health = Math.max(f.health, MAX_HEALTH);
     this.net?.event({ k: 'refill', all: what === 'all' });
   }
 
@@ -10979,8 +10995,8 @@ export class Game {
         f.armor = ARMOR_VEST;
       } else if (pk.type === 'power_mega' || pk.type === 'power_health_bonus') {
         const s = this.settings.powerups[pk.type === 'power_mega' ? 'mega' : 'health_bonus'];
-        if (f.health >= s.max) continue;
-        f.health = Math.min(s.max, f.health + s.amount);
+        if (f.health >= capHealth(s.max)) continue;
+        f.health = Math.min(capHealth(s.max), f.health + s.amount);
       } else if (pk.type === 'power_armor_bonus') {
         const s = this.settings.powerups.armor_bonus;
         f.armor = Math.min(s.max, f.armor + s.amount);
@@ -11154,7 +11170,7 @@ export class Game {
     this.netSeen.add(f);
     const goal = { x: st.x, y: st.y, z: st.z, yaw: st.yaw, pitch: st.pitch };
     f.weapon = ALL_WEAPON_IDS[st.w] ?? 'pistol';
-    f.health = st.hp;
+    f.health = capHealth(st.hp);
     f.armor = st.ar;
     f.moving = st.m === 1;
     const wasDead = f.dead;
@@ -12258,6 +12274,12 @@ export class Game {
     // not as kept, found by id; one no longer on the map stays gone, one added since lies there. Dropped ones (by an
     // enemy, given by an event) are not on the map: from the save.
     const keptPk = new Map(save.pickups.filter((pk) => !pk.dropped).map((pk) => [pk.id, pk]));
+    // SV: items an event handed over keep their ids: the next one handed over gets a new one (a game loaded after the page
+    // was closed counts from 0 again).
+    for (const pk of save.pickups) {
+      const n = /^give-(\d+)$/.exec(pk.id);
+      if (n) this.giveCount = Math.max(this.giveCount, Number(n[1]));
+    }
     this.pickups = [
       ...this.pickups.map((pk) => ({ ...pk, taken: keptPk.get(pk.id)?.taken ?? pk.taken })),
       ...save.pickups.filter((pk) => pk.dropped).map((pk) => ({ ...pk, lift: pk.lift >= 0 ? liftOf[pk.lift] : undefined })),
@@ -12350,9 +12372,17 @@ export class Game {
 
   // ------------------------------------------------------------ checkpoints
 
+  /**
+   * SV: checkpoints do something in this game: alone or in co-op (checkpointsActive), except alone in a game whose
+   * Saving rule (Game settings → Game mode) is saves only. Co-op keeps them (it has no saves).
+   */
+  private get checkpointsHere(): boolean {
+    return checkpointsActive(this.mode) && !(this.mode === 'single' && savingOf(this.settings) === 'saves');
+  }
+
   private setCheckpoint(cp: ActiveCheckpoint | null): void {
     // CKRT: never one in a mode without checkpoints (a save or the network cannot bring one in either).
-    if (cp && !checkpointsActive(this.mode)) cp = null;
+    if (cp && !this.checkpointsHere) cp = null;
     if (cp === this.checkpoint) return;
     this.checkpoint = cp;
     this.onCheckpoint(cp);
@@ -12364,7 +12394,7 @@ export class Game {
    * where anyone in the team who dies comes back. Going back past a lower one changes nothing.
    */
   private checkCheckpoints(): void {
-    if (!this.checkpoints.length || this.finished || !checkpointsActive(this.mode)) return;
+    if (!this.checkpoints.length || this.finished || !this.checkpointsHere) return;
     const p = this.player;
     // CKRT (CKP-5): one reached while the game could not be saved (a dialogue being said) waits; a higher one replaces it.
     if (this.cpWaiting && (this.mode !== 'single' || !checkpointWins(this.cpWaiting.n, this.checkpoint?.n ?? 0))) this.cpWaiting = null;
@@ -12511,7 +12541,7 @@ export class Game {
   backToCheckpoint(cp: ActiveCheckpoint | null = this.checkpoint): boolean {
     // CKRT (block 5): Persistent World Respawn, after dying: back there with the world as it is now (no save loaded).
     if (this.dead && cp === this.checkpoint && this.persistentWorld) return this.respawnInWorld();
-    if (!cp?.save || cp.save.level !== this.level.id || !checkpointsActive(this.mode)) return false;
+    if (!cp?.save || cp.save.level !== this.level.id || !this.checkpointsHere) return false;
     // CKRT (CKP-4): what the player discovered since stays discovered: the secrets found and the map seen (they only count).
     const secrets = [...this.secretsFound];
     const seen = this.seen.map((s) => s.slice());

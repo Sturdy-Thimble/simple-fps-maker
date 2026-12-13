@@ -434,9 +434,11 @@ test.describe('weapons', () => {
       // Face the west wall from 1.2 cells away.
       sfm.play.teleport(6.4, 8.5);
       sfm.play.face(180);
+      // SV (owner 2026-12-12): health never goes above 133, so asking for 200 gives 133 (the count starts from there).
       sfm.play.setCondition(200, 0);
+      const full = sfm.play.state()!.health;
       sfm.play.fire(0.6);
-      const self1 = 200 - sfm.play.state()!.health;
+      const self1 = full - sfm.play.state()!.health;
       sfm.play.give('grenade');
       sfm.play.simulate({ weapon: 'grenade' }, 0.5);
       sfm.play.teleport(10.5, 8.5);
@@ -447,8 +449,9 @@ test.describe('weapons', () => {
       const at19 = sfm.play.state()!.explosions;
       sfm.play.simulate({}, 0.2);
       const at21 = sfm.play.state()!.explosions;
-      return { self1, before, at19, at21 };
+      return { self1, before, at19, at21, full };
     });
+    expect(r.full).toBe(133);
     expect(r.self1).toBeGreaterThan(0);
     expect(r.self1).toBeLessThanOrEqual(45);
     expect(r.at19).toBe(r.before);
@@ -475,15 +478,18 @@ test.describe('weapons', () => {
       // Looking as far up as the mouse goes.
       sfm.play.face(0, 1.15);
       sfm.play.setCondition(200, 0);
+      // SV (owner 2026-12-12): health never goes above 133.
+      const full = sfm.play.state()!.health;
       const before = sfm.play.state()!.explosions;
       const s = sfm.play.fire(1 / 30);
-      return { before, explosions: s.explosions, hit: s.lastHit, floor: s.z, health: s.health };
+      return { before, explosions: s.explosions, hit: s.lastHit, floor: s.z, health: s.health, full };
     });
+    expect(r.full).toBe(133);
     expect(r.explosions).toBeGreaterThan(r.before);
     expect(r.hit!.z).toBeLessThan(r.floor + 6);
-    // Point blank, the blast hurts the shooter (at most half a rocket).
-    expect(r.health).toBeLessThan(200);
-    expect(r.health).toBeGreaterThanOrEqual(155);
+    // Point blank, the blast hurts the shooter (at most half a rocket, 45).
+    expect(r.health).toBeLessThan(133);
+    expect(r.health).toBeGreaterThanOrEqual(133 - 45);
   });
 });
 
@@ -835,10 +841,11 @@ test.describe('shots and floors', () => {
       const r = await page.evaluate(() => {
         const sfm = window.sfm;
         sfm.play.teleport(15.5, 8.5);
-        // Standing in it for 4 seconds.
+        // Standing in it for 4 seconds. SV (owner 2026-12-12): health never goes above 133, so 200 asked gives 133.
         sfm.play.setCondition(200, 0);
+        const full = sfm.play.state()!.health;
         sfm.play.simulate({}, 4);
-        const standing = 200 - sfm.play.state()!.health;
+        const standing = full - sfm.play.state()!.health;
         // Hopping on the same floor for 4 seconds (pressing jump each time the player lands).
         sfm.play.setCondition(200, 0);
         sfm.play.simulate({}, 1.5);
@@ -848,15 +855,16 @@ test.describe('shots and floors', () => {
           sfm.play.simulate({ jump: true }, 0.42);
           t += 0.42;
         }
-        const hopping = 200 - sfm.play.state()!.health;
+        const hopping = full - sfm.play.state()!.health;
         // Off it, on the safe floor: no more hurt.
         sfm.play.teleport(6.5, 8.5);
         sfm.play.simulate({}, 0.5);
         sfm.play.setCondition(200, 0);
         sfm.play.simulate({}, 3);
-        const safe = 200 - sfm.play.state()!.health;
-        return { standing, hopping, safe };
+        const safe = full - sfm.play.state()!.health;
+        return { standing, hopping, safe, full };
       });
+      expect(r.full).toBe(133);
       // 4 hurts in 4 s standing (lava 20, acid 10, slime 5 each); hopping at least half of that.
       expect(r.standing, kind).toBeGreaterThanOrEqual(4 * { lava: 20, acid: 10, slime: 5 }[kind] - 1);
       expect(r.hopping, kind).toBeGreaterThanOrEqual(r.standing * 0.5);

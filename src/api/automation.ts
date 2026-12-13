@@ -160,7 +160,7 @@ import { GLOVES, HAND_FINISHES, SKINS, SLEEVES, normalizeHands, rgbToHex, type H
 import { currentAngle, type WaterPatch } from '../project/water';
 import { PLACEABLE, isEnemy, isSwitch, isThingType, isWallThing, thingInfo, type WeaponId } from '../project/things';
 import { AMMO_NAMES, DIFFICULTIES, WEAPON_AMMO, WEAPON_IDS, isMelee, isWeapon, weaponSettingsOf, withWeaponSettings } from '../project/rules';
-import { goreOn, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
+import { goreOn, paintballOn, quickMeleeOn, reloadingOn, savingOf } from '../project/gameMode';
 import { doorsStayOpenOn } from '../project/gameMode';
 import { LEFT_OUT_WEAPONS, PACK_WEAPON_LIST, findPackWeapons, getPackWeapon, type PackWeaponKind } from '../assets/weaponPacks';
 import { WEAPONS as WEAPON_DEFS } from '../runtime/weapons';
@@ -326,6 +326,8 @@ const SETTINGS_KEYS = [
   'stuckHelp',
   'preventResourceSoftlocks',
   'checkpointRespawn',
+  // SV: how players keep their progress ('both', 'checkpoints' or 'saves').
+  'saving',
   'viewKick',
   // GM (Game settings → Game mode): the game's rules.
   'gore',
@@ -1692,6 +1694,7 @@ const api = {
       stuckHelp: s.stuckHelp !== false,
       preventResourceSoftlocks: s.preventResourceSoftlocks === true,
       checkpointRespawn: s.checkpointRespawn === 'persistent' ? ('persistent' as const) : ('normal' as const),
+      saving: savingOf(s),
       // Shots kick the view: on unless turned off (the project stores only "off").
       viewKick: s.viewKick !== false,
       // GM (Game mode): blood and gore, Paintball for everyone, reloading, Quick Melee (stored only when not as before).
@@ -1753,6 +1756,8 @@ const api = {
     // Prevent resource softlocks: stored only when on, as the loader keeps it.
     if (settings.preventResourceSoftlocks !== true) delete settings.preventResourceSoftlocks;
     if (settings.checkpointRespawn !== 'persistent') delete settings.checkpointRespawn;
+    // SV: the Saving rule, stored only when not both (as the loader keeps it).
+    if (settings.saving !== 'checkpoints' && settings.saving !== 'saves') delete settings.saving;
     if (settings.viewKick !== false) delete settings.viewKick;
     // GM: the Game mode rules, stored only when not as every older project plays (as the loader keeps them).
     if (settings.gore !== false) delete settings.gore;
@@ -3994,6 +3999,8 @@ function checkSettings(patch: Record<string, unknown>, base: GameSettings): void
     bad(`setGameSettings: preventResourceSoftlocks must be true or false, not ${shown(p.preventResourceSoftlocks)}.`);
   if (p.checkpointRespawn !== undefined && p.checkpointRespawn !== 'normal' && p.checkpointRespawn !== 'persistent')
     bad(`setGameSettings: checkpointRespawn must be 'normal' or 'persistent', not ${shown(p.checkpointRespawn)}.`);
+  if (p.saving !== undefined && p.saving !== 'both' && p.saving !== 'checkpoints' && p.saving !== 'saves')
+    bad(`setGameSettings: saving must be 'both', 'checkpoints' or 'saves', not ${shown(p.saving)}.`);
   if (p.difficulty?.default !== undefined) oneOfOr(p.difficulty.default, DIFFICULTIES, 'setGameSettings: difficulty.default');
   if (p.aim?.mode !== undefined) oneOfOr(p.aim.mode, ['off', 'hold', 'toggle'], 'setGameSettings: aim.mode');
   for (const [w, s] of Object.entries(p.weapons ?? {}))

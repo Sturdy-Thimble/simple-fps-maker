@@ -635,6 +635,17 @@ map; the game never changes the project.
     marked.
   - *Quick save* (F5, F9): `snapshot()` and `restore()` copy the whole game state in
     memory (enemies, doors, lifts, pickups, story progress), for the current map only.
+  - *Saved games* (SV, 2026-12-12): the quicksave slot and six manual slots (pause menu
+    Save game / Load game, title screen Load game). `runtime/saveFormat.ts` is the versioned
+    format (`format`, `version`, `game`, `slot`, `label`, `run`: where in the campaign and
+    what the player brought into the map, `state`: the `snapshot()`), with checking,
+    repair, `MIGRATIONS` and compact packing; unknown fields are kept. `player/saveSlots.ts`
+    stores slots in IndexedDB `sfm-game-saves` (localStorage, then memory, as fallbacks),
+    keyed `<scope>/<project id>/<slot>` (`game` for exported games, `editor` for Play), and
+    writes safely (beside the slot, read back, then switched in one step).
+    `player/SavePanel.tsx` is the slot list; `GameShell` (`saveHost`, `loadGame`) starts a
+    save's map in its campaign and difficulty and `Session` restores it (`resume`).
+    `project/health.ts` `HEALTH_CAP` (133) is the most health anyone can have.
   - *Bosses*: any enemy with `boss: true`, and the Warlord, show a health bar.
 - **Next map:** `PlayView` plays the project's maps in list order. Health, armor, weapons
   and ammunition carry over; keys do not. Each game gets a fresh canvas, because stopping

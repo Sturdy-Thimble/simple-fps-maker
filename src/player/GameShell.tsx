@@ -9,7 +9,7 @@
  */
 import { useMusicUrl } from './musicUrl';
 import { GameCredits } from './GameCredits';
-import { ArrowRight, Dices, Flag, Gauge, Link2, Play, Repeat, RotateCcw, Settings2, Skull, Swords, Undo2, Users, X } from 'lucide-react';
+import { ArrowRight, Dices, Flag, FolderOpen, Gauge, Link2, Play, Repeat, RotateCcw, Settings2, Skull, Swords, Undo2, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   episodeAt,
@@ -31,7 +31,11 @@ import { scopedStory, type GotoTarget } from '../project/story';
 import { DIFFICULTIES } from '../project/rules';
 import { renameCarry } from '../assets/renamed';
 import type { CheckpointRespawn, Difficulty, Level } from '../project/types';
-import type { LevelStats, PlayerCarry } from '../runtime/game';
+import type { LevelStats, PlayerCarry, QuickSave } from '../runtime/game';
+import type { GameSave } from '../runtime/saveFormat';
+import { savingOf } from '../project/gameMode';
+import { openSaveStore, type SaveStore } from './saveSlots';
+import { anySaves, SaveSlotsPanel, type SaveHost } from './SavePanel';
 import { setDifficultyHook, setShell } from './active';
 import { isPixelArt, pictureUrl, type GameBundle } from './bundle';
 import { BobOption, KeyboardOptions, LookSensitivity, PresetOptions, SoundOptions, TouchOptions } from './Options';
@@ -99,6 +103,17 @@ interface Run {
   n: number;
   /** The checkpoint reached on this map (Session's checkpointToText), kept for Continue; none on a new map. */
   checkpoint?: string | null;
+  /** SV: Load game chose a save of this map: the game as it was saved, put back when the map starts. */
+  resume?: QuickSave | null;
+}
+
+/** SV: where a map is in a plan (its first place), or null. */
+function findLevel(plan: GamePlan, levelId: string): PlanPos | null {
+  for (let e = 0; e < plan.episodes.length; e++) {
+    const l = plan.episodes[e].levels.indexOf(levelId);
+    if (l >= 0) return { episode: e, level: l };
+  }
+  return null;
 }
 
 /** What a map starts with: what the player brought (weapons, health, story flags) and the rules for what is kept. */
@@ -320,6 +335,9 @@ export function GameShell({
   const [episodeTotals, setEpisodeTotals] = useState<Totals>(ZERO);
   const [gameTotals, setGameTotals] = useState<Totals>(ZERO);
   const [journal, setJournal] = useState<string[]>([]);
+  // SV (owner 2026-12-12): this game's saved games (the quicksave slot and six manual slots), kept by the browser for
+  // this project, apart for the editor's Playtest and for exported games (saveSlots.ts).
+  const saveStore = useMemo(() => openSaveStore({ game: project.id, scope: inEditor ? 'editor' : 'game' }), [project.id, inEditor]);
   const step = steps[0] ?? { kind: 'title' };
   const stepsRef = useRef(steps);
   stepsRef.current = steps;
@@ -484,7 +502,7 @@ export function GameShell({
   useEffect(() => {
     setDifficultyHook((d) => {
       setDifficulty(d);
-      setRun((r) => ({ ...r, n: r.n + 1, checkpoint: null }));
+      setRun((r) => ({ ...r, n: r.n + 1, checkpoint: null, resume: null }));
     });
     return () => setDifficultyHook(null);
   }, []);
@@ -539,6 +557,100 @@ export function GameShell({
     return { name: l.name, problem: notReady ? notReady(l) : null };
   })();
 
+  /**
+   * SV: where a save's map is in this game as it is now: the plan it is played in (its campaign, when the game has
+   * several, and the side episodes it had) and its place there (by the map's id when the maps moved since), or why it
+   * cannot be loaded here.
+   */
+  const placeOf = (save: GameSave): { base: GamePlan; plan: GamePlan; pos: PlanPos; campaign: string | null } | string => {
+    const r = save.run;
+    const name = save.label.map || 'its map';
+    if (!project.levels.some((l) => l.id === r.level)) return `This save is for "${name}", a map this game no longer has.`;
+    const m = /^campaign:(.+)$/.exec(r.target);
+    const other = m && m[1] !== basePlan.campaign?.id ? choices.find((x) => x.campaign.id === m[1]) : undefined;
+    const base = other?.plan ?? basePlan;
+    const p = withSides(project, base, r.side);
+    const at = p.episodes[r.pos.episode]?.levels[r.pos.level] === r.level ? r.pos : findLevel(p, r.level);
+    if (!at)
+      return test
+        ? `This save is for "${name}", which this playtest does not play. Play the whole game to load it.`
+        : `This save is for "${name}", which is not part of what this game plays now.`;
+    return { base, plan: p, pos: at, campaign: other ? other.campaign.id : null };
+  };
+  /**
+   * SV: load a save. The map being played, at the same place and difficulty: 'here' (the journal and the like are
+   * taken, and the map being played puts the game back). Anything else: its map starts, in its campaign and at its
+   * difficulty, and the game is put back there ('away'). Or why it cannot be loaded.
+   */
+  const loadGame = (save: GameSave): 'here' | 'away' | string => {
+    const place = placeOf(save);
+    if (typeof place === 'string') return place;
+    const r = save.run;
+    const here =
+      step.kind === 'play' &&
+      !place.campaign &&
+      place.plan.episodes.length === plan.episodes.length &&
+      place.pos.episode === run.pos.episode &&
+      place.pos.level === run.pos.level &&
+      r.difficulty === difficulty &&
+      levelOf(run.pos)?.id === r.level;
+    setJournal(r.journal);
+    setRespawn(r.respawn ?? gameRespawn);
+    if (here) {
+      setRun((x) => ({ ...x, carry: r.carry, keep: r.keep, resume: null }));
+      return 'here';
+    }
+    if (place.campaign) pick(place.campaign);
+    if (place.base === basePlan) usePlan(place.plan);
+    else setSides(place.plan === place.base ? null : { base: place.base, plan: place.plan });
+    setDifficulty(r.difficulty);
+    setRun((x) => ({ pos: place.pos, carry: r.carry, keep: r.keep, n: x.n + 1, checkpoint: null, resume: save.state }));
+    setSteps([{ kind: 'play' }]);
+    return 'away';
+  };
+  const modeName = test
+    ? 'Playtest'
+    : active.kind === 'campaign'
+      ? 'Campaign'
+      : active.kind === 'episode'
+        ? 'Episode'
+        : active.kind === 'map'
+          ? 'One map'
+          : 'Every map';
+  /** SV: what a map being played needs to save and load (Session's `saves`). */
+  const saveHost: SaveHost = {
+    store: saveStore,
+    game: { id: project.id, title: project.settings.title || project.name },
+    rule: savingOf(project.settings),
+    run: () => {
+      const side = sideKeys(plan);
+      return {
+        target: targetKey(active),
+        pos: run.pos,
+        difficulty,
+        carry: run.carry,
+        keep: run.keep,
+        journal,
+        ...(side.length ? { side } : {}),
+        respawn,
+      };
+    },
+    label: () => {
+      const ep = plan.episodes[run.pos.episode];
+      return {
+        map: level?.name ?? '',
+        mission: ep?.episode ? ep.name : (plan.campaign?.name ?? null),
+        mode: modeName,
+        difficulty: project.settings.difficulty.levels[difficulty]?.name ?? difficulty,
+      };
+    },
+    why: (save) => {
+      const p = placeOf(save);
+      return typeof p === 'string' ? p : null;
+    },
+    load: loadGame,
+  };
+
   if (step.kind === 'split') {
     const back = step.back;
     const leaveSplit = () => {
@@ -582,6 +694,7 @@ export function GameShell({
         onEndless={endlessOf(project.settings).on ? (once) => setSteps([{ kind: 'endless', once }]) : undefined}
         onSplit={() => toSplit(null, 'title')}
         prompt={prompt}
+        saves={saveHost.rule === 'checkpoints' ? undefined : saveHost}
       />
     );
   }
@@ -701,7 +814,7 @@ export function GameShell({
       }}
       onDifficulty={(d) => {
         setDifficulty(d);
-        setRun((r) => ({ ...r, n: r.n + 1, checkpoint: null }));
+        setRun((r) => ({ ...r, n: r.n + 1, checkpoint: null, resume: null }));
       }}
       checkpoint={run.checkpoint}
       onCheckpoint={inEditor ? undefined : (text) => setRun((r) => (r.checkpoint === text ? r : { ...r, checkpoint: text }))}
@@ -710,6 +823,8 @@ export function GameShell({
       onExit={exit}
       // The controller box's Split-screen: this map, together (a playtest goes back to the editor after; a game, to its title).
       onSplitScreen={() => toSplit(level.id, test ? 'exit' : 'title')}
+      saves={saveHost}
+      resume={run.resume ?? null}
     />
   );
 }
@@ -805,6 +920,7 @@ function TitleScreen({
   onEndless,
   onSplit,
   prompt,
+  saves,
 }: {
   bundle: GameBundle;
   plan: GamePlan;
@@ -813,6 +929,8 @@ function TitleScreen({
   inEditor: boolean;
   onExit?: () => void;
   onStart: (episode?: number, from?: PlanPos | null, resume?: Resume | null) => void;
+  /** SV: the game's saved games: Load game, when any slot holds a save (absent: the game saves at checkpoints only). */
+  saves?: SaveHost;
   /** Several campaigns: Campaign opens Campaign Select (the game's own title here; episodes and difficulty are picked there). */
   onCampaigns?: () => void;
   /** The plan the save was made in, when it is another campaign than `plan`'s. */
@@ -848,6 +966,18 @@ function TitleScreen({
   const touchAllowed = project.settings.touch.mode !== 'off' && project.settings.touch.playerCanChange;
   const [touch, setTouch] = useState(() => touchWanted(bundle, false));
   const layout = useTouchLayout(bundle, false);
+  // SV: Load game on the title screen, once a slot holds a save (read from the browser's storage).
+  const [hasSaves, setHasSaves] = useState(false);
+  const [loadOpen, setLoadOpen] = useState(false);
+  const saveStore: SaveStore | null = saves?.store ?? null;
+  useEffect(() => {
+    if (!saveStore) return;
+    let live = true;
+    void anySaves(saveStore).then((on) => live && setHasSaves(on));
+    return () => {
+      live = false;
+    };
+  }, [saveStore, loadOpen]);
 
   useEffect(() => {
     document.title = title;
@@ -934,6 +1064,11 @@ function TitleScreen({
                   <Play size={15} /> {saved ? 'New game' : multi ? 'Campaign' : 'Start'}
                 </button>
               )}
+              {saves && hasSaves && offered.campaign && (
+                <button className="btn" data-testid="title-load-game" onClick={() => setLoadOpen(true)}>
+                  <FolderOpen size={15} /> Load game
+                </button>
+              )}
               {onMultiplayer && offered.coop && (
                 <button className="btn" data-testid="title-coop" onClick={() => onMultiplayer('coop')}>
                   <Users size={15} /> Co-op
@@ -1005,6 +1140,19 @@ function TitleScreen({
       </div>
       {layoutOpen && (
         <TouchLayoutEditor layout={layout} onChange={(l) => setPrefs({ layout: l })} onClose={() => setLayoutOpen(false)} title="Your on-screen controls" />
+      )}
+      {loadOpen && saves && (
+        <div className="title-saves">
+          <SaveSlotsPanel
+            mode="load"
+            host={saves}
+            onLoad={(save) => {
+              const r = saves.load(save);
+              if (r === 'here' || r === 'away') setLoadOpen(false);
+            }}
+            onClose={() => setLoadOpen(false)}
+          />
+        </div>
       )}
     </div>
   );

@@ -81,6 +81,9 @@ import {
 import { SequencePlayer } from './SequencePlayer';
 import { TouchControls, TouchLayoutEditor, vibrate } from './TouchControls';
 import { DualOffer, WeaponWheel } from './WeaponWheel';
+import { QUICK_SLOT, type GameSave } from '../runtime/saveFormat';
+import { newSave, SaveSlotsPanel, type SaveHost } from './SavePanel';
+import type { WriteResult } from './saveSlots';
 import { blurControl, isPadKey, pressesFocused, sendPadKey } from './focusKeys';
 
 /** The weapon slots, keys 1 to 9 and 0. */
@@ -296,6 +299,13 @@ export interface SessionProps {
   pane?: PaneControl;
   /** The controller box's "Split-screen multiplayer": go to split-screen's setup with this map (absent: not offered here). */
   onSplitScreen?: () => void;
+  /**
+   * SV (owner 2026-12-12): saved games kept by the browser for this game: the quicksave slot (F5, F9) and six manual
+   * slots (Save game, Load game). Absent (Endless, previews): the quicksave lasts while the map is played, as before.
+   */
+  saves?: SaveHost;
+  /** SV: Load game chose a save of this map: the game is put back as it was saved when the map starts. */
+  resume?: QuickSave | null;
 }
 
 export interface MatchPlay {
@@ -392,6 +402,8 @@ export function Session(props: SessionProps) {
   const [lastWords, setLastWords] = useState<string | null>(null);
   const said = useRef<{ text: string; at: number } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(() => {
+    // SV: a loaded game goes on where it was saved: the map's intro has been seen.
+    if (props.resume) return null;
     const intro = level.story.intro;
     return intro && story.sequences.some((q) => q.id === intro) ? { kind: 'intro', id: intro } : null;
   });
@@ -402,7 +414,7 @@ export function Session(props: SessionProps) {
   const [talk, setTalk] = useState<DialogueView | null>(null);
   const talkHolds = !!talk?.holds;
   /** A panel open over the pause menu: the journal (documents, codex, objectives) or the inventory. */
-  const [panel, setPanel] = useState<'journal' | 'inventory' | null>(null);
+  const [panel, setPanel] = useState<'journal' | 'inventory' | 'save' | 'load' | null>(null);
   const objectivesRef = useRef(0);
   objectivesRef.current = (level.story.objectives ?? []).length;
   const [mapOpen, setMapOpen] = useState(false);
@@ -416,6 +428,18 @@ export function Session(props: SessionProps) {
   /** The quick save (F5) of this map, kept while it is being played. */
   const quick = useRef<QuickSave | null>(null);
   const [hasQuick, setHasQuick] = useState(false);
+  /** SV: saved games kept by the browser (absent: the quick save above is all there is). */
+  const saves = props.saves ?? null;
+  const savesRef = useRef(saves);
+  savesRef.current = saves;
+  /** SV: the creator's Saving rule is checkpoints only: no quicksave and no Save game. */
+  const noSaving = saves?.rule === 'checkpoints';
+  /** SV: the save in the quicksave slot, when there is one that can be loaded (another map's too: F9 goes there). */
+  const [quickSlot, setQuickSlot] = useState<GameSave | null>(null);
+  /** F9 has something to load. */
+  const canQuickLoad = !noSaving && (hasQuick || !!quickSlot);
+  /** A quick save of this very map: the death screen's main button loads it. */
+  const quickHere = !noSaving && (hasQuick || quickSlot?.run.level === level.id);
   // CKRT (blocks 5 and 6): Normal Checkpoints or Persistent World Respawn, as the game has it (the pause menu switches it).
   const respawnStart = useRef(props.checkpointRespawn);
   respawnStart.current = props.checkpointRespawn;
@@ -541,9 +565,19 @@ export function Session(props: SessionProps) {
     pause(false);
   };
   const say = useRef<(text: string) => void>(() => {});
+  /** SV: the key the player uses for Quicksave or Quickload now (they can change them: Options → Keys). */
+  const keyFor = (a: 'quickSave' | 'quickLoad'): string | null => {
+    const k = bindingsOf(prefs())[a][0];
+    return k ? keyName(k) : null;
+  };
   const quickSave = () => {
     const g = gameRef.current;
     if (!g) return;
+    const host = savesRef.current;
+    if (host?.rule === 'checkpoints') {
+      say.current('This game saves at checkpoints only.');
+      return;
+    }
     const snap = g.snapshot();
     if (!snap) {
       say.current('You cannot save right now.');
@@ -551,22 +585,82 @@ export function Session(props: SessionProps) {
     }
     quick.current = snap;
     setHasQuick(true);
-    say.current(touch ? 'Game saved.' : 'Game saved. F9 loads it.');
-  };
-  const quickLoad = () => {
-    const g = gameRef.current;
-    if (!g) return;
-    if (!quick.current) {
-      say.current(touch ? 'Nothing saved yet.' : 'Nothing saved yet: F5 saves the game.');
+    const load = keyFor('quickLoad');
+    const saved = touch || !load ? 'Game saved.' : `Game saved. ${load} loads it.`;
+    if (!host) {
+      say.current(saved);
       return;
     }
-    if (!g.restore(quick.current)) return;
+    // SV: kept by the browser too, in the quicksave's own slot (never a manual one), so it is there after closing the game.
+    const rec = newSave(host, QUICK_SLOT, snap);
+    void host.store.write(QUICK_SLOT, rec).then((r) => {
+      if (r.ok) {
+        setQuickSlot(rec);
+        say.current(saved);
+      } else say.current(`Saved until you leave this map only. ${r.message.replace(/^Not saved: /, '')}`);
+    });
+  };
+  /** The game put back as `state` has it (a save of this map). */
+  const restoreHere = (state: QuickSave): boolean => {
+    const g = gameRef.current;
+    if (!g || !g.restore(state)) return false;
     setDone(null);
     finishedStats.current = null;
     queue.current = [];
     setOverlayNow(null);
     pause(false);
     say.current('Game loaded.');
+    return true;
+  };
+  /** SV: a save from the browser's slots: put back here when it is this map as it is played now, else the shell starts its map. */
+  const loadSave = (save: GameSave) => {
+    const g = gameRef.current;
+    const host = savesRef.current;
+    if (!g || !host) return;
+    const r = host.load(save);
+    if (r === 'here') {
+      const m = save.run.respawn;
+      if (m && g.checkpointRespawn !== m && g.setCheckpointRespawn(m)) setRespawnMode(m);
+      if (!restoreHere(save.state)) say.current('That save is for another map.');
+      else if (save.slot === QUICK_SLOT) {
+        quick.current = save.state;
+        setHasQuick(true);
+      }
+    } else if (r !== 'away') say.current(r);
+    // 'away': the game shell starts the save's map, and that game is put back as saved (props.resume).
+  };
+  const quickLoad = () => {
+    const g = gameRef.current;
+    if (!g) return;
+    const host = savesRef.current;
+    if (host?.rule === 'checkpoints') {
+      say.current('This game saves at checkpoints only.');
+      return;
+    }
+    const nothing = () => {
+      const k = keyFor('quickSave');
+      say.current(touch || !k ? 'Nothing saved yet.' : `Nothing saved yet: ${k} saves the game.`);
+    };
+    // The quick save made on this map while playing it: straight back to it.
+    if (quick.current) {
+      restoreHere(quick.current);
+      return;
+    }
+    if (!host) return nothing();
+    void host.store.read(QUICK_SLOT).then((info) => {
+      if (info.state === 'empty') nothing();
+      else if (info.state !== 'ok' || !info.save) say.current(`The quicksave cannot be loaded. ${info.message ?? ''}`.trim());
+      else loadSave(info.save);
+    });
+  };
+  /** SV: Save game: the game as it is now into a manual slot. */
+  const saveToSlot = async (slot: string): Promise<WriteResult> => {
+    const g = gameRef.current;
+    const host = savesRef.current;
+    if (!g || !host) return { ok: false, kind: 'failed', message: 'Not saved: the game is not running.' };
+    const snap = g.snapshot();
+    if (!snap) return { ok: false, kind: 'failed', message: 'You cannot save right now.' };
+    return host.store.write(slot, newSave(host, slot, snap));
   };
   /** After a graphics card failure: try to make the picture again. */
   const retryGpu = () => {
@@ -669,7 +763,7 @@ export function Session(props: SessionProps) {
    * The death screen's main button, which Enter (and a controller's A) presses too: back to the checkpoint
    * reached if there is one (Persistent World Respawn: or the start), else the save if there is one, else Restart.
    */
-  const deathMain = () => (hud.checkpoint || keepsWorld ? toCheckpoint() : quick.current ? quickLoad() : restart());
+  const deathMain = () => (hud.checkpoint || keepsWorld ? toCheckpoint() : quickHere ? quickLoad() : restart());
   const deathMainRef = useRef(deathMain);
   deathMainRef.current = deathMain;
 
@@ -717,6 +811,7 @@ export function Session(props: SessionProps) {
     setMessage(null);
     quick.current = null;
     setHasQuick(false);
+    setQuickSlot(null);
     setMapOpen(false);
     const p = prefs();
     Game.create(canvas, level, {
@@ -914,10 +1009,19 @@ export function Session(props: SessionProps) {
         // Continue: back at the checkpoint reached before, with the game as it was then.
         const resumeAt = checkpointFromText(props.checkpoint, level.id);
         if (resumeAt) g.backToCheckpoint(resumeAt);
+        // SV: Load game chose a save of this map: the game as it was saved.
+        const loaded = !!props.resume && props.resume.level === level.id && g.restore(props.resume);
+        // SV: what the quicksave slot holds (F9 and the death screen's Load your save).
+        const host = savesRef.current;
+        if (host && host.rule !== 'checkpoints')
+          void host.store.read(QUICK_SLOT).then((i) => {
+            if (!cancelled && i.state === 'ok' && i.save) setQuickSlot(i.save);
+          });
         g.refreshHud();
         g.enableAudio();
         g.start();
         setStatus('ready');
+        if (loaded) say.current('Game loaded.');
         // Where the player was when the graphics card failed and they reloaded the page: F9 brings them back.
         const kept = takeKeptSave(level.id);
         if (kept) {
@@ -1072,17 +1176,19 @@ export function Session(props: SessionProps) {
           // Once a press, not again for each repeat of a held Enter.
           if (!e.repeat) doneRef.current.goNext();
         }
-        if (e.code === 'F9') {
+        if (actionOfKey(keys(), e.code) === 'quickLoad') {
           e.preventDefault();
           quickRef.current.quickLoad();
         }
         return;
       }
-      // Quick save and quick load (F5 would also reload the page: not while playing).
-      if (e.code === 'F5' || e.code === 'F9') {
+      // Quick save and quick load (F5 would also reload the page: not while playing). SV: on the player's own keys
+      // (F5 and F9 unless changed in Options → Keys).
+      const quickAct = actionOfKey(keys(), e.code);
+      if (quickAct === 'quickSave' || quickAct === 'quickLoad') {
         e.preventDefault();
         const died = !!g?.dead;
-        if (!e.repeat && !matchRef.current) (e.code === 'F5' ? quickRef.current.quickSave : quickRef.current.quickLoad)();
+        if (!e.repeat && !matchRef.current) (quickAct === 'quickSave' ? quickRef.current.quickSave : quickRef.current.quickLoad)();
         // Loaded from the death screen, which let go of the mouse: back to mouse-look.
         if (died) afterDeathRef.current();
         return;
@@ -1783,29 +1889,29 @@ export function Session(props: SessionProps) {
                     <Flag size={15} /> {hud.checkpoint ? `Back to Checkpoint ${hud.checkpoint}` : 'Back to the start'}
                   </button>
                 )}
-                {hasQuick && (
+                {canQuickLoad && (
                   <button
-                    className={hud.checkpoint ? 'btn' : 'btn btn-primary'}
+                    className={hud.checkpoint || !quickHere ? 'btn' : 'btn btn-primary'}
                     data-testid="play-dead-load"
                     disabled={!deathReady}
                     onClick={() => fromDeath(quickLoad)}
                   >
-                    <FolderOpen size={15} /> Load your save{touch ? '' : ' (F9)'}
+                    <FolderOpen size={15} /> Load your save{touch || !keyFor('quickLoad') ? '' : ` (${keyFor('quickLoad')})`}
                   </button>
                 )}
                 <button
-                  className={hasQuick || hud.checkpoint ? 'btn' : 'btn btn-primary'}
+                  className={quickHere || hud.checkpoint ? 'btn' : 'btn btn-primary'}
                   data-testid="play-dead-restart"
                   disabled={!deathReady}
                   onClick={() => fromDeath(restart)}
                 >
-                  <RotateCcw size={15} /> Restart{hasQuick || hud.checkpoint ? ' the map' : ''}
+                  <RotateCcw size={15} /> Restart{canQuickLoad || hud.checkpoint ? ' the map' : ''}
                 </button>
               </div>
               {!touch && (
                 <p>
                   or press <kbd>Enter</kbd>{' '}
-                  {hud.checkpoint ? `to go back to checkpoint ${hud.checkpoint}` : keepsWorld ? 'to go back to the start' : hasQuick ? 'to load your save' : 'to restart'}
+                  {hud.checkpoint ? `to go back to checkpoint ${hud.checkpoint}` : keepsWorld ? 'to go back to the start' : quickHere ? 'to load your save' : 'to restart'}
                 </p>
               )}
             </div>
@@ -1859,13 +1965,13 @@ export function Session(props: SessionProps) {
                   </div>
                 )}
                 <div className="play-menu-row">
-                  {!match && (
+                  {!match && !noSaving && (
                     <>
                       <button className="btn" data-testid="play-quicksave" onClick={quickSave}>
-                        <Save size={15} /> Save{touch ? '' : ' (F5)'}
+                        <Save size={15} /> Save{touch || !keyFor('quickSave') ? '' : ` (${keyFor('quickSave')})`}
                       </button>
-                      <button className="btn" data-testid="play-quickload" disabled={!hasQuick} onClick={quickLoad}>
-                        <FolderOpen size={15} /> Load{touch ? '' : ' (F9)'}
+                      <button className="btn" data-testid="play-quickload" disabled={!canQuickLoad} onClick={quickLoad}>
+                        <FolderOpen size={15} /> Load{touch || !keyFor('quickLoad') ? '' : ` (${keyFor('quickLoad')})`}
                       </button>
                     </>
                   )}
@@ -1880,6 +1986,22 @@ export function Session(props: SessionProps) {
                     <MapIcon size={15} /> Map{touch ? '' : match ? ' (M)' : ' (Tab)'}
                   </button>
                 </div>
+                {/* SV (owner 2026-12-12): Save game and Load game: six manual slots, apart from the quicksave's own. */}
+                {!match && saves && !noSaving && (
+                  <div className="play-menu-row">
+                    <button className="btn" data-testid="play-save-game" onClick={() => setPanel('save')}>
+                      <Save size={15} /> Save game
+                    </button>
+                    <button className="btn" data-testid="play-load-game" onClick={() => setPanel('load')}>
+                      <FolderOpen size={15} /> Load game
+                    </button>
+                  </div>
+                )}
+                {!match && saves && noSaving && (
+                  <p className="play-option-note" data-testid="play-saves-off">
+                    This game saves at checkpoints only.
+                  </p>
+                )}
                 {/* Help for a player who is stuck (Game settings → Help when stuck): the way to the next goal, on the map at once. */}
                 {gameRef.current?.stuckHelp && (
                   <button
@@ -1977,6 +2099,18 @@ export function Session(props: SessionProps) {
           )}
           {paused && !pane && panel === 'inventory' && gameRef.current && (
             <InventoryPanel state={gameRef.current.state()} hud={hud} level={level} probe={probe} onClose={() => setPanel(null)} />
+          )}
+          {paused && !pane && (panel === 'save' || panel === 'load') && saves && (
+            <SaveSlotsPanel
+              mode={panel}
+              host={saves}
+              cannotSave={
+                gameRef.current?.canSave() ? null : 'You cannot save right now (not after dying, after the exit, or during a cutscene or a conversation).'
+              }
+              onSave={saveToSlot}
+              onLoad={loadSave}
+              onClose={() => setPanel(null)}
+            />
           )}
         </>
       )}

@@ -5,7 +5,7 @@
  * (each one sets real rules and nothing else), the themed starting loadouts and which close-up weapon Quick Melee swings.
  */
 import { isMelee, isWeapon, weaponSettingsOf, withWeaponSettings, ALL_WEAPON_IDS } from './rules';
-import type { Difficulty, GameSettings, WeaponId } from './types';
+import type { Difficulty, GameSettings, SavingRule, WeaponId } from './types';
 
 // ---------------------------------------------------------------- the rules as the game reads them
 
@@ -22,6 +22,33 @@ export const quickMeleeOn = (s: Pick<GameSettings, 'quickMelee'>): boolean => s.
  * project played; new projects store it on). Doors worked by a switch or button, and those a map's events shut, still close.
  */
 export const doorsStayOpenOn = (s: Pick<GameSettings, 'doorsStayOpen'>): boolean => s.doorsStayOpen === true;
+
+/** SV: how players keep their progress: 'both' (missing: checkpoints and saves), 'checkpoints' only or 'saves' only. */
+export const savingOf = (s: Pick<GameSettings, 'saving'>): SavingRule => (s.saving === 'checkpoints' || s.saving === 'saves' ? s.saving : 'both');
+/** SV: the settings with a Saving rule, stored only when it is not 'both' (as the loader keeps it). */
+export function withSaving(s: GameSettings, rule: SavingRule): GameSettings {
+  const out = { ...s };
+  if (rule === 'checkpoints' || rule === 'saves') out.saving = rule;
+  else delete out.saving;
+  return out;
+}
+export const SAVING_RULES: readonly { value: SavingRule; label: string; note: string }[] = [
+  {
+    value: 'both',
+    label: 'Checkpoints and saves',
+    note: 'Players can save at any time (quicksave and six save slots) and come back to checkpoints after dying.',
+  },
+  {
+    value: 'checkpoints',
+    label: 'Checkpoints only',
+    note: 'No saving: players come back to the latest checkpoint after dying (the quicksave keys and Save game say so).',
+  },
+  {
+    value: 'saves',
+    label: 'Saves only',
+    note: 'Players save and load (quicksave and six save slots); checkpoints do nothing when playing alone. Co-op keeps its checkpoints.',
+  },
+];
 
 /** The weapon Quick Melee falls back on when the player carries no close-up weapon. */
 export const FALLBACK_MELEE: WeaponId = 'knife';

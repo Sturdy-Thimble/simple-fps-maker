@@ -855,6 +855,13 @@ export interface GameSettings {
    */
   checkpointRespawn?: CheckpointRespawn;
   /**
+   * SV (owner 2026-12-12, Game settings → Game mode → Saving): how players keep their progress. Missing (every older
+   * project, and new ones): checkpoints and saves both, as games have always played. 'checkpoints': checkpoints only, no
+   * quicksave and no Save game (the keys and buttons say so). 'saves': saves only, checkpoints do nothing when playing
+   * alone (as in deathmatch: no pad, no message, no coming back there); co-op keeps its checkpoints (it has no saves).
+   */
+  saving?: SavingRule;
+  /**
    * Shots kick the view (recoil): the view and the aim jump with each shot and settle back (src/project/feel.ts).
    * Missing (and every project made before it): on. false: the view stays still for the whole game (the weapon picture
    * still kicks). Players can calm it further for themselves (the player's "calm" and view-bob choices).
@@ -894,6 +901,9 @@ export interface GameSettings {
 
 /** How the player comes back to a checkpoint after dying alone (GameSettings.checkpointRespawn). */
 export type CheckpointRespawn = 'normal' | 'persistent';
+
+/** SV: how players keep their progress (GameSettings.saving; missing: both). */
+export type SavingRule = 'both' | 'checkpoints' | 'saves';
 
 /** Endless mode (src/project/endless.ts): a never-ending run of generated maps, from a code. */
 export interface EndlessSettings {

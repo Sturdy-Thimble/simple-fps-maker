@@ -223,7 +223,8 @@ test('power-ups work with the numbers set in Game settings, with timers on the H
   await arena(page, 'Power-ups');
   await page.evaluate(() => {
     const sfm = window.sfm;
-    sfm.setGameSettings({ powerups: { speed: { amount: 2, seconds: 4 }, mega: { amount: 100, max: 200 }, backpack: { amount: 2 } } });
+    // SV (owner 2026-12-12): Mega health goes up to the health cap, 133, at most (200 is refused, below).
+    sfm.setGameSettings({ powerups: { speed: { amount: 2, seconds: 4 }, mega: { amount: 100, max: 133 }, backpack: { amount: 2 } } });
     sfm.placeThing(8, 5, 'power_invuln');
     sfm.placeThing(8, 7, 'power_speed');
     sfm.placeThing(8, 9, 'power_mega');
@@ -233,6 +234,17 @@ test('power-ups work with the numbers set in Game settings, with timers on the H
     sfm.placeThing(10, 9, 'power_goggles');
   });
   expect(await page.evaluate(() => window.sfm.powerUps().find((p) => p.id === 'speed')!.settings.amount)).toBe(2);
+  // SV: above the health cap is refused with the range, and the setting stays at 133.
+  const refused = await page.evaluate(() => {
+    try {
+      window.sfm.setGameSettings({ powerups: { mega: { max: 200 } } } as never);
+      return 'kept';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  });
+  expect(refused).toMatch(/133/);
+  expect(await page.evaluate(() => window.sfm.powerUps().find((p) => p.id === 'mega')!.settings.max)).toBe(133);
   let s = await play(page);
   // How far the player walks in half a second without speed boots.
   const walk = async () => {
@@ -254,7 +266,8 @@ test('power-ups work with the numbers set in Game settings, with timers on the H
   s = await go(page, 8.5, 7.5);
   expect(await walk()).toBeGreaterThan(normal * 1.7);
   s = await go(page, 8.5, 9.5);
-  expect(s.health).toBe(200);
+  // SV (owner 2026-12-12): never above 133 (was 200 before the cap).
+  expect(s.health).toBe(133);
   s = await go(page, 8.5, 11.5);
   expect(s.maxAmmo.bullets).toBe(ammoCap * 2);
   s = await go(page, 10.5, 5.5);

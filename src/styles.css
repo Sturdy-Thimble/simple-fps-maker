@@ -11687,3 +11687,75 @@ p.music-style-note {
     bottom: 252px;
   }
 }
+
+/* SV (owner 2026-12-12): Save game and Load game: the slot lists (src/player/SavePanel.tsx). */
+.play-menu.play-saves {
+  width: min(520px, calc(100vw - 32px));
+}
+.save-slots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.save-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.save-slot.empty {
+  opacity: 0.8;
+}
+.save-slot.corrupt,
+.save-slot.invalid,
+.save-slot.newer,
+.save-slot.other-game {
+  border-color: #c0504d;
+}
+.save-slot-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+.save-slot-when,
+.save-slot-info small {
+  opacity: 0.75;
+  font-size: 13px;
+}
+.save-slot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.save-slot-problem {
+  color: #e07a76;
+}
+.save-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.play-menu .save-slot-actions .btn {
+  min-height: 30px;
+  font-size: 13px;
+}
+.save-confirm {
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg-1);
+}
+.save-confirm p {
+  margin: 0 0 8px;
+}
+.title-saves .play-menu-wrap {
+  position: fixed;
+  z-index: 20;
+}

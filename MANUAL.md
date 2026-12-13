@@ -693,9 +693,9 @@ The **Power-ups** tab of the library has twelve:
 | Shadow cloak | Enemies miss far more often |
 | Light goggles | Everything is bright, even in the dark |
 | Computer map | Shows the whole map on the in-game map |
-| Mega health | A lot of health, even above 100 |
+| Mega health | A lot of health, even above 100 (never above 133) |
 | Backpack | Carry more ammunition |
-| Health bonus, Armor bonus | A little extra, even above 100 |
+| Health bonus, Armor bonus | A little extra, even above 100 (health never above 133) |
 
 How long each one lasts and how strong it is are set for the whole game in **Game settings → Power-ups**. Each kind lasts **15 s**, **30 s** (the usual), **60 s**, **Until the end of the round** (the end of the map; in Horde the wave, in deathmatch and team the match) or **Entire game / campaign** (it comes along to every later map of a campaign, and survives saves, Continue and checkpoint respawns). A number saved by an older version shows as **Custom** with its seconds, and still works. A power-up you place can have its own: select it and pick **Lasts** in its properties (**As set in Power-ups** follows the game settings). **Reset** puts the usual numbers back.
 
@@ -775,6 +775,17 @@ In-game controls (standard layout; the **alternative layout**, chosen in the pau
 - **Arrow keys:** walk forward and back, turn left and right.
 - **Tab** (or **M**): the map. It shows the places you have seen, doors, lifts, teleporters and the exit.
 - **F5:** quick save. **F9:** load it again (also from the pause menu, and after dying). The save is for the map you are on. After dying, **Load your save** is the first button (and Enter) when there is a save; the buttons sit below the middle of the screen and take clicks only after a moment, so a late shot does not restart the map.
+
+### Saving and loading
+
+- **Quicksave (F5) and Quickload (F9)** save and load at once, with no menu, and say **Game saved.** or why not (not after dying, after the exit, or during a cutscene or a conversation). Both keys can be changed under **Options → Change keys…** (**Quicksave**, **Quickload**). The quicksave has its own slot, so it never writes over a save you made yourself; pressing F5 again replaces only the quicksave. It is kept by the browser, so it is still there after closing the game: open it again and press F9, or **Load game** on the title screen.
+- **Save game** and **Load game** in the pause menu: six save slots, apart from the quicksave. Each slot shows whether it is empty or the map, the episode or campaign, how it is played, the difficulty, the date and time, the time played on that map and the health. Saving into a slot that holds a save asks first (**Save over it** or **Cancel**). **Load** puts you back exactly where you were: the map (another map of the campaign too, at the difficulty you played), where you stood and faced, health and armor, weapons and ammo, keys, enemies (defeated, hurt and where they stood), items taken, doors, switches, lifts, objectives, the story so far and the checkpoint reached. Shots in flight are not kept: on loading, none are flying.
+- A slot that cannot be loaded says why and is never thrown away: **Damaged**, **From a newer version** (update the game), **From another game**, or for a map the game no longer has. **Delete** empties a slot (it asks first). **Export** saves a slot to a file (`.sfmsave`) and **Import a save file** puts one back into the first empty slot; a save from another game is refused.
+- Exported games keep their saves in the browser, one set per game: two different games never share or clash. The editor's **Play** keeps its own saves apart from players'. If the browser's storage is full or blocked (some private windows), the game says so and your previous save stays as it was; export to a file to keep a save then.
+- **Game settings → Game mode → Saving** chooses how players keep their progress: **Checkpoints and saves** (the usual), **Checkpoints only** (no saving: the quicksave keys and the pause menu say so), or **Saves only** (checkpoints do nothing when playing alone; co-op keeps them). A checkpoint and a save never write over each other: loading a save brings back the checkpoint it was made at.
+- Endless runs and multiplayer games have no save slots (the quicksave in Endless lasts while you play that map).
+
+**Health.** No one ever has more than **133** health: health packs, medkits, vials and health stations fill up to 133, Mega health and the Health bonus stop there (their **Up to** can be no higher), and a difficulty's start health can be at most 133 (100 as usual). A project made before this with 200 there opens with 133. Armor is not changed.
 
 Players can turn **head bob** off in Options (on the title screen and in the pause menu).
 
@@ -1190,7 +1201,7 @@ When one is ticked, a **Publishing** section asks for the itch.io name and game 
 | C | Swim down (in deep water) |
 | E | Use: doors, switches, lifts, notes, computers, artifacts |
 | Tab, M | The map |
-| F5 / F9 | Quick save / load |
+| F5 / F9 | Quick save / load (both can be changed in Options) |
 | R / T / 1-9, 0 | Reload / next weapon / choose a weapon |
 | F | Flashlight on or off |
 | Right mouse button, Q | Aim down the sights (on at first; Game settings → Aiming) |

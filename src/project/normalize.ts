@@ -644,6 +644,8 @@ export function normalizeProject(raw: unknown): NormalizeResult {
       ...(settingsRaw.preventResourceSoftlocks === true ? { preventResourceSoftlocks: true } : {}),
       // CKRT: Persistent World Respawn only when chosen; anything else (older projects: missing) is Normal Checkpoints.
       ...(settingsRaw.checkpointRespawn === 'persistent' ? { checkpointRespawn: 'persistent' as const } : {}),
+      // SV: the Saving rule only when not both (checkpoints and saves, as every older project plays).
+      ...(settingsRaw.saving === 'checkpoints' || settingsRaw.saving === 'saves' ? { saving: settingsRaw.saving } : {}),
       // Shots kick the view: on unless turned off (only "off" is kept; older projects: on, with each weapon's own recoil).
       ...(settingsRaw.viewKick === false ? { viewKick: false } : {}),
       // GM (Game settings → Game mode): only what differs from how every older project plays is kept.

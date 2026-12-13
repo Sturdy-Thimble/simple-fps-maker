@@ -45,7 +45,9 @@ export type GameAction =
   | 'dual'
   | 'map'
   | 'journal'
-  | 'inventory';
+  | 'inventory'
+  | 'quickSave'
+  | 'quickLoad';
 
 export const GAME_ACTIONS: readonly { id: GameAction; name: string }[] = [
   { id: 'forward', name: 'Walk forward' },
@@ -71,6 +73,9 @@ export const GAME_ACTIONS: readonly { id: GameAction; name: string }[] = [
   { id: 'map', name: 'Map' },
   { id: 'journal', name: 'Journal' },
   { id: 'inventory', name: 'Inventory' },
+  // SV (owner 2026-12-12): saving at once with no menu, on keys the player can change (F5 and F9 to begin with).
+  { id: 'quickSave', name: 'Quicksave' },
+  { id: 'quickLoad', name: 'Quickload' },
 ];
 
 export type KeyBindings = Record<GameAction, string[]>;
@@ -104,6 +109,8 @@ export function schemeKeys(scheme: ControlScheme): KeyBindings {
     map: ['Tab', 'KeyM'],
     journal: ['KeyJ'],
     inventory: ['KeyI'],
+    quickSave: ['F5'],
+    quickLoad: ['F9'],
   };
 }
 
@@ -136,7 +143,7 @@ export function reservedKey(code: string): string | null {
   if (/^(Meta|OS)/.test(code)) return 'The system key opens the computer’s menu.';
   if (/^Alt/.test(code)) return 'Alt opens the browser’s menu.';
   if (code === 'Escape' || code === 'Enter' || code === 'KeyP') return 'Esc, Enter and P pause the game.';
-  if (code === 'F5' || code === 'F9') return 'F5 saves and F9 loads.';
+  // (SV: F5 and F9 are no longer kept back: they are Quicksave's and Quickload's own keys, which the player may move.)
   if (/^F(11|12)$/.test(code)) return 'F11 and F12 belong to the browser.';
   if (/^Digit\d$/.test(code)) return 'The number keys pick weapons.';
   if (code === 'ContextMenu' || code === 'CapsLock' || code === 'NumLock' || code === 'ScrollLock' || code === 'PrintScreen') return 'This key cannot be used.';

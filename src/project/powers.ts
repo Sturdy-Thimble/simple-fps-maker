@@ -3,6 +3,7 @@
  * the numbers a creator can change in Game settings. The game (src/runtime)
  * reads the settings; the Game settings window shows the fields listed here.
  */
+import { HEALTH_CAP } from './health';
 import type { BarrelSettings, Cell, HazardKind, PowerId, PowerSettings, ThingType } from './types';
 
 export interface PowerField {
@@ -64,7 +65,8 @@ export const POWERS: readonly PowerInfo[] = [
     fields: [
       secondsOrMap,
       { key: 'amount', label: 'Knife damage', unit: '×', min: 1, max: 20, step: 0.5, hint: 'How many times harder the knife hits.' },
-      { key: 'max', label: 'Heals to', unit: 'health', min: 0, max: 200, step: 5, hint: 'Health goes up to this (if it is lower).' },
+      // SV: never above the health cap (an older project's 200 loads as the cap).
+      { key: 'max', label: 'Heals to', unit: 'health', min: 0, max: HEALTH_CAP, step: 5, hint: 'Health goes up to this (if it is lower).' },
     ],
     tint: 'rgba(255, 40, 30, 0.14)',
   },
@@ -131,10 +133,19 @@ export const POWERS: readonly PowerInfo[] = [
     thing: 'power_mega',
     name: 'Mega health',
     sprite: 'power_mega',
-    hint: 'A lot of health, even above 100.',
+    hint: `A lot of health, even above 100 (never above ${HEALTH_CAP}).`,
+    // SV (owner 2026-12-12): health never goes above HEALTH_CAP, so neither can these (older projects' 200 load as the cap).
     fields: [
-      { key: 'amount', label: 'Gives', unit: 'health', min: 1, max: 200, step: 5, hint: 'Health it adds.' },
-      { key: 'max', label: 'Up to', unit: 'health', min: 1, max: 200, step: 5, hint: 'The most health it can take the player to.' },
+      { key: 'amount', label: 'Gives', unit: 'health', min: 1, max: HEALTH_CAP, step: 5, hint: 'Health it adds.' },
+      {
+        key: 'max',
+        label: 'Up to',
+        unit: 'health',
+        min: 1,
+        max: HEALTH_CAP,
+        step: 1,
+        hint: `The most health it can take the player to (${HEALTH_CAP} at most).`,
+      },
     ],
   },
   {
@@ -150,10 +161,18 @@ export const POWERS: readonly PowerInfo[] = [
     thing: 'power_health_bonus',
     name: 'Health bonus',
     sprite: 'power_health_bonus',
-    hint: 'A little health, even above 100. Good for trails and secrets.',
+    hint: `A little health, even above 100 (never above ${HEALTH_CAP}). Good for trails and secrets.`,
     fields: [
       { key: 'amount', label: 'Gives', unit: 'health', min: 1, max: 100, step: 1, hint: 'Health it adds.' },
-      { key: 'max', label: 'Up to', unit: 'health', min: 1, max: 200, step: 5, hint: 'The most health it can take the player to.' },
+      {
+        key: 'max',
+        label: 'Up to',
+        unit: 'health',
+        min: 1,
+        max: HEALTH_CAP,
+        step: 1,
+        hint: `The most health it can take the player to (${HEALTH_CAP} at most).`,
+      },
     ],
   },
   {
@@ -198,9 +217,10 @@ export const DEFAULT_POWERS: Record<PowerId, PowerSettings> = {
   invis: { seconds: 30, amount: 70, max: 0 },
   goggles: { seconds: 30, amount: 1, max: 0 },
   map: { seconds: 0, amount: 1, max: 0 },
-  mega: { seconds: 0, amount: 100, max: 200 },
+  // SV: up to the health cap (was 200 before the owner set the cap of 133 on 2026-12-12).
+  mega: { seconds: 0, amount: 100, max: HEALTH_CAP },
   backpack: { seconds: 0, amount: 2, max: 0 },
-  health_bonus: { seconds: 0, amount: 2, max: 200 },
+  health_bonus: { seconds: 0, amount: 2, max: HEALTH_CAP },
   armor_bonus: { seconds: 0, amount: 2, max: 200 },
 };
 

@@ -27,6 +27,7 @@ import { findPlayerStart } from '../project/maps';
 import { isMarker, isPower, thingInfo } from '../project/things';
 import { appearsOn, enemyStats, startWeapons, weaponSettingsOf } from '../project/rules';
 import { appearsInMode, DOWNED_SECONDS, normalizeMultiplayer, REVIVE_HEALTH, type MultiplayerSettings } from '../project/multiplayer';
+import { HEALTH_CAP } from '../project/health';
 import { defaultSettings } from '../project/defaults';
 import { floorHazard } from '../project/powers';
 import type { GameSettings } from '../project/types';
@@ -673,7 +674,8 @@ class Arena {
         a.over = true;
       },
       refill: (what) => {
-        if (what === 'all') for (const f of a.fighters) if (!f.dead) f.health = Math.max(f.health, 100);
+        // SV: a refill is full health, the cap (as the game's).
+        if (what === 'all') for (const f of a.fighters) if (!f.dead) f.health = Math.max(f.health, HEALTH_CAP);
       },
     };
   }
@@ -1037,13 +1039,14 @@ class Arena {
         continue;
       }
       if (i.kind === 'health') {
-        if (f.health >= 100 && i.type !== 'pickup_vial') continue;
-        f.health = Math.min(i.type === 'pickup_vial' ? 200 : 100, f.health + (i.type === 'pickup_medkit' ? 50 : i.type === 'pickup_vial' ? 5 : 25));
+        // SV (owner 2026-12-12): health packs, medkits and vials fill up to the health cap, never past it (as the game's).
+        if (f.health >= HEALTH_CAP) continue;
+        f.health = Math.min(HEALTH_CAP, f.health + (i.type === 'pickup_medkit' ? 50 : i.type === 'pickup_vial' ? 5 : 25));
       } else if (i.kind === 'armor') {
         if (f.armor >= 100) continue;
         f.armor = i.type === 'pickup_helmet' ? Math.min(200, f.armor + 5) : Math.max(f.armor, 100);
       } else if (i.kind === 'power') {
-        if (i.type === 'power_mega') f.health = Math.max(f.health, 200);
+        if (i.type === 'power_mega') f.health = Math.max(f.health, HEALTH_CAP);
       } else continue;
       i.taken = true;
       i.backAt = this.time + 30;

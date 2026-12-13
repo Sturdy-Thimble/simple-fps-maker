@@ -18,7 +18,10 @@ import {
   quickMeleeOn,
   reloadingOn,
   resolveLoadout,
+  savingOf,
+  SAVING_RULES,
   withLoadout,
+  withSaving,
   withPreset,
   withRule,
   type GameModePreset,
@@ -286,6 +289,20 @@ export function GameModeTab({ settings, onTab }: { settings: GameSettings; onTab
         />
       </div>
       <ProjectRespawnChoice testId="gm-checkpoint-respawn" />
+      {/* SV (owner 2026-12-12): how players keep their progress: checkpoints and saves (as always), or only one of them. */}
+      <div className="gs-row">
+        <span className="gs-label">Saving</span>
+        <Segmented
+          value={savingOf(settings)}
+          testId="gm-saving"
+          ariaLabel="Saving"
+          options={SAVING_RULES.map((r) => ({ value: r.value, label: r.label, tip: r.note }))}
+          onChange={(v) => update(`Saving: ${SAVING_RULES.find((r) => r.value === v)!.label.toLowerCase()}`, (s) => withSaving(s, v))}
+        />
+      </div>
+      <p className="muted" data-testid="gm-saving-note">
+        {SAVING_RULES.find((r) => r.value === savingOf(settings))!.note}
+      </p>
       <p className="muted">
         <button className="link-btn" onClick={() => onTab('difficulty')}>
           Each difficulty&rsquo;s numbers
