@@ -6,6 +6,9 @@
  * again with the next variation, up to a limit.
  */
 import { Rng, hashString } from '../../music/rng';
+import { cleanAmount, cleanLiquidKinds, cleanPlayers, cleanUnderground, emptyEnvReport, envRng, isUndergroundKind, type EnvReport, type LiquidKind, type UndergroundKind } from './envgen';
+import { liquidsPass } from './liquids';
+import { addUnderground } from './underground';
 import { createLevel } from '../defaults';
 import { setMapTypes, type MapType } from '../mapTypes';
 import { SKY, type Difficulty, type Environment, type Level, type WeaponId, type WeatherKind } from '../types';
@@ -172,6 +175,21 @@ export interface GenOptions {
   floors?: number;
   /** STRUCT: Town and City: how much of the ground is built on. */
   buildings?: BuildingDensity;
+  /**
+   * ENV (owner, 2026-12-13): water and harmful liquids (liquids.ts): 'some' where the place calls for it, 'lots' a big
+   * part of the map. Absent or 'off': the map is made exactly as before.
+   */
+  liquids?: 'some' | 'lots';
+  /** ENV: the liquids the creator named (a description's "lava", "flooded"); absent: the theme's and the place's own. */
+  liquidKinds?: LiquidKind[];
+  /** ENV: pits, trenches, open shafts and collapsed floors, with the bridges and walkways over them. Absent: none. */
+  pits?: 'some' | 'lots';
+  /** ENV: levels under the map reached by stairs (underground.ts): 'basement' one, 'deep' two. Absent: none. */
+  underground?: 'basement' | 'deep';
+  /** ENV: what the levels under the map are (absent or 'auto': what suits the theme and the place). */
+  undergroundKind?: UndergroundKind;
+  /** ENV: deathmatch, team and horde: the players the map is made for (2 to 16). Absent: as the size suits. */
+  players?: number;
 }
 
 export const ROUTE_IDS = ['straightforward', 'exploring', 'complex'] as const;
@@ -278,6 +296,8 @@ export interface GenResult {
   signature?: LayoutSignature;
   /** STRUCT: what a Single building, Town or City came out as (absent: no structure asked). */
   structure?: StructureReport;
+  /** ENV: what the environment passes made (liquids, pits, levels under the map); absent: none were asked. */
+  environment?: EnvReport;
   attempt: number;
   ok: boolean;
   /** Milliseconds it took. */
@@ -333,7 +353,7 @@ export function normalizeOptions(raw: Partial<GenOptions>): GenOptions {
         ...(structure === 'city' && (o.layout === 'auto' || !LAYOUT_IDS.includes(o.layout)) ? { layout: 'grid' as const } : {}),
       }
     : null;
-  return {
+  return withEnv({
     ...o,
     ...(built ?? { structure: undefined, floors: undefined, buildings: undefined }),
     complexity: clamp(Math.round(Number(o.complexity) || 3), 1, 5),
@@ -353,7 +373,27 @@ export function normalizeOptions(raw: Partial<GenOptions>): GenOptions {
     ...(isDuration(o.powerups) ? { powerups: o.powerups } : {}),
     // DENS: kept only when it is a finite number, clamped to 0..1.
     ...(typeof o.campaignStep === 'number' && Number.isFinite(o.campaignStep) ? { campaignStep: Math.min(1, Math.max(0, o.campaignStep)) } : {}),
+  });
+}
+
+/** ENV: the environment options a map keeps: each only when it is on and known (absent: the map as before). */
+const ENV_KEYS = ['liquids', 'liquidKinds', 'pits', 'underground', 'undergroundKind', 'players'] as const;
+function withEnv(o: GenOptions): GenOptions {
+  const env = {
+    liquids: cleanAmount(o.liquids),
+    liquidKinds: cleanLiquidKinds(o.liquidKinds),
+    pits: cleanAmount(o.pits),
+    underground: cleanUnderground(o.underground),
+    undergroundKind: isUndergroundKind(o.undergroundKind) && o.undergroundKind !== 'auto' ? o.undergroundKind : undefined,
+    players: cleanPlayers(o.players),
   };
+  const out: GenOptions = { ...o, ...env };
+  for (const k of ENV_KEYS) if (out[k] === undefined) delete out[k];
+  // Named liquids with no amount: some.
+  if (out.liquidKinds && !out.liquids) out.liquids = 'some';
+  // A kind of underground with no levels asked: one.
+  if (out.undergroundKind && !out.underground) out.underground = 'basement';
+  return out;
 }
 
 /** The settings that change the map, in a fixed order (so the seed never depends on key order). */
@@ -794,7 +834,27 @@ export function buildOnce(
         ? { ...built0, storeyNotes: storeyMade.notes }
         : built0;
   // STRUCT: a city's streets: sidewalks along the buildings, asphalt between (looks only: nothing moves).
-  const built: Built = structure === 'city' ? { ...built1, floor: streets(built1.floor, built1.owner, plan) } : built1;
+  const built2: Built = structure === 'city' ? { ...built1, floor: streets(built1.floor, built1.owner, plan) } : built1;
+  // ENV (owner, 2026-12-13): water, harmful liquids and pits (liquids.ts), before anything is placed, only when asked;
+  // their own random stream, so nothing else on the map moves.
+  const envPass =
+    o.liquids || o.pits
+      ? liquidsPass({
+          built: built2,
+          plan,
+          mode: o.mode,
+          theme,
+          place: place ?? arena?.place ?? null,
+          setting,
+          size: o.size,
+          ...(o.liquids ? { liquids: o.liquids } : {}),
+          ...(o.liquidKinds ? { kinds: o.liquidKinds } : {}),
+          ...(o.pits ? { pits: o.pits } : {}),
+          ...(o.players ? { players: o.players } : {}),
+          rng: envRng(seedText, 'liquids'),
+        })
+      : null;
+  const built: Built = envPass ? envPass.built : built2;
 
   // GF: the theme left to chance: a mix of weapons from any theme, from the code alone (the same on every variation).
   const mixed = o.weapons === 'theme' && (o.themeByChance || !themeById(o.theme)) ? mixedArms(allArms(), new Rng(hashString(`arms|${o.code}|${o.mode}`))) : null;
@@ -1211,6 +1271,7 @@ export function buildOnce(
     ...(checkpointNotes.length ? { checkpointNotes } : {}),
     ...(powerPlaced.length ? { powerups: powerPlaced } : {}),
     ...(powerNotes.length ? { powerupNotes: powerNotes } : {}),
+    ...(envPass ? { environment: { ...emptyEnvReport(), ...envPass.report } } : {}),
     options: o,
     resolved: { theme: theme.id, setting, layout, personality: personalityId, ...(place ? { place: place.id } : arena?.place ? { place: arena.place.id } : {}), ...(form ? { form } : {}), ...(hordeStyle ? { hordeStyle } : {}) },
     placed,
@@ -1330,6 +1391,14 @@ export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_
   }
   return finish(best!, best!.attempt, best!.check.ok);
   function finish(r: ReturnType<typeof buildOnce>, attempt: number, ok: boolean): GenResult {
+    const res = finish0(r, attempt, ok);
+    if (!o.underground || !ok) return res;
+    // ENV (owner, 2026-12-13): levels under the map (underground.ts), once it is made and checked; their own stream.
+    const u = addUnderground({ result: res, options: o, ctx, generate: (raw, c) => generateMap(raw, c), rng: envRng(`${o.code}|${canonical(o)}`, 'underground') });
+    const before = u.result.environment ?? emptyEnvReport();
+    return { ...u.result, environment: { ...before, underground: u.report.underground, notes: [...before.notes, ...u.report.notes] } };
+  }
+  function finish0(r: ReturnType<typeof buildOnce>, attempt: number, ok: boolean): GenResult {
     const { placed: _p, plan: _pl, built: _b, ...rest } = r;
     const signature = o.mode === 'campaign' || o.mode === 'coop' ? layoutSignature(r.level.floors[0], r.plan) : undefined;
     return {

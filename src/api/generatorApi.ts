@@ -90,6 +90,15 @@ export const OPTION_HELP: Record<keyof GenOptions, string> = {
   armsTheme: "With armsEra: the world's own theme (its weapons always fit its own era, and are used when the place's theme has none that fit).",
   armsEraStrict: "With armsEra: true when the era was asked for outright (a description's 'no guns'): the world's own theme's weapons are filtered too.",
   armsTierCap: 'Campaigns whose weapons grow stronger: the strongest weapon power (1 to 5) this map hands out. Leave it out for all.',
+  liquids:
+    "Water and harmful liquids: 'some' (where the place calls for it: pools, flooded rooms and corridors, drains, lava or acid by the theme) or 'lots' (a big part of the map). Never across the only way on; deep water has a way out. Left out or 'off': the map is made exactly as before.",
+  liquidKinds:
+    "With liquids: the liquids to use, any of 'water' (wading), 'deep' (swimming), 'lava', 'acid', 'slime' and 'toxic' (toxic waste). Left out: the theme's and the place's own.",
+  pits: "Pits, trenches, open shafts and collapsed floors, with bridges and walkways over them and steps out of them: 'some' or 'lots'. Left out or 'off': none.",
+  underground:
+    "Levels under the map, reached by stairs: 'basement' (one) or 'deep' (a basement and a deeper level under it). Left out or 'off': none.",
+  undergroundKind: "With underground: what the levels under the map are: 'sewer', 'tunnels', 'lab', 'bunker', 'parking', 'mine', 'caves', or 'auto' (what suits the theme and place).",
+  players: 'Deathmatch, team and horde: the players the map is made for (2 to 16): the number of starts and how roomy the arena is. Left out: as the size suits.',
   powerups:
     "Power-ups placed where they help (before hard fights and the boss, in battles, off the main way for explorers), each lasting '15', '30' or '60' seconds, 'round' (until the end of the round) or 'game' (the entire game / campaign). Off unless given (false or 'off': off; true: '30'). Placed after the map is made, so the rest of the map stays the same.",
 };
