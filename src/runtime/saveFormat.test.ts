@@ -283,6 +283,26 @@ describe('the save format', () => {
     expect(old.ok && old.save.state.charges).toBeUndefined();
   });
 
+  it('a door held open by "doors stay open" (BUILDINGS: its wait is DOOR_STAYS, never counted down) is still held open after a load', () => {
+    const level = build();
+    const g = newGame(level);
+    const state = g.snapshot()!;
+    expect(state.doors.length).toBeGreaterThan(0);
+    const held = { ...state, doors: state.doors.map((d) => ({ ...d, open: 1, target: 1 as const, wait: -1e6 })) };
+    const c = decodeSave(encodeSave(save(held)), 'prj_a');
+    expect(c.ok).toBe(true);
+    if (!c.ok) return;
+    expect(c.save.state.doors[0].wait).toBe(-1e6);
+    const fresh = newGame(level, (s) => {
+      s.doorsStayOpen = true;
+    });
+    expect(fresh.restore(c.save.state)).toBe(true);
+    fresh.simulate({}, 6);
+    const after = fresh.snapshot()!.doors[0];
+    expect(after.wait).toBe(-1e6);
+    expect(after.open).toBe(1);
+  });
+
   it('a save of another map is not put into this one', () => {
     const g = newGame(build());
     const s = g.snapshot()!;
