@@ -96,7 +96,8 @@ test('Playtest: the choice, two pistols left and right, alternating fire, the zo
   // Fire: right, then left, each its own shot.
   await sim(page, { fire: true }, 0.03);
   await page.screenshot({ path: `${OUT}/a4-right-fires.png` });
-  await sim(page, { fire: true }, 0.2);
+  // (The hands take turns 0.24 s apart, 0.8 of the pistol's wait (INT-3); the right one's next shot is at 0.48 s.)
+  await sim(page, { fire: true }, 0.25);
   s = await state(page);
   expect(s.dual!.right).toBe(11);
   expect(s.dual!.left).toBe(11);
@@ -161,7 +162,8 @@ test('Playtest: the choice, two pistols left and right, alternating fire, the zo
   expect(s.dual!.active).toBe(true);
   await page.screenshot({ path: `${OUT}/a10-two-shotguns.png` });
   const s0 = s.shots;
-  await sim(page, { fire: true }, 0.7);
+  // (Shotgun: the left one at 0.76 s, 0.8 of its 0.95 s wait (INT-3); the right one's next at 1.52 s.)
+  await sim(page, { fire: true }, 0.9);
   expect((await state(page)).shots - s0).toBe(2);
   await sim(page, {}, 1);
   await walkOnto(page, 18.5, 5.5);
@@ -250,7 +252,8 @@ test('the exported game, offline: two pistols, the zoom as set, and the wheel', 
   expect(s.dual!.active).toBe(true);
   expect(s.dual!.frames[0]).toMatch(/^pistol\//);
   await game.screenshot({ path: `${OUT}/b1-export-two-pistols.png` });
-  await sim(game, { fire: true }, 0.25);
+  // (Left at 0.24 s, the right's next at 0.48 s: INT-3.)
+  await sim(game, { fire: true }, 0.32);
   s = await state(game);
   expect([s.dual!.left, s.dual!.right]).toEqual([11, 11]);
   await sim(game, { aim: true }, 0.6);
