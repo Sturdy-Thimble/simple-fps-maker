@@ -2,6 +2,8 @@
  * WPN-20: every library melee weapon's light and heavy swing does its damage while its own hit picture is shown
  * (the pack data names it). Before the fix a hit due exactly on a game tick (the frying pan's at 0.1 s, the spear's at
  * 0.2 s) landed one picture early: the swing's countdown allowed for rounding, the picture clock did not.
+ * COMBAT (2026-12-12, CB-7): clubs and other blunt weapons now knock an enemy back, so the target stays put (speed 0) and
+ * is put back in reach before the heavy swing; the push itself is checked too (a blackjack pushes, a kukri does not).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -27,9 +29,9 @@ test('every melee weapon hits on its own hit picture, light and heavy', async ({
     await sfm.newProject('Melee timing', 'empty');
     sfm.createRoom(4, 4, 20, 10, { roomHeight: 32 });
     sfm.placePlayerStart(6, 8, 0);
-    // Four tough targets, far off and waiting (every swing of every weapon could wear one out).
+    // Four tough targets, far off and waiting (every swing of every weapon could wear one out); they stay where they are put.
     for (const y of [5, 7, 9, 11]) sfm.placeThing(20, y, 'enemy_soldier', { angle: 180, props: { ambush: true } });
-    sfm.setGameSettings({ enemies: { soldier: { health: 10000, damage: 0 } }, aim: { mode: 'hold' } } as never);
+    sfm.setGameSettings({ enemies: { soldier: { health: 10000, damage: 0, speed: 0 } }, aim: { mode: 'hold' } } as never);
   });
   await expect(page.getByTestId('editor')).toBeVisible();
   const ids = await page.evaluate(() => window.sfm.weapons({ kind: 'melee' }).map((w) => w.id));
@@ -41,7 +43,7 @@ test('every melee weapon hits on its own hit picture, light and heavy', async ({
   const res = await page.evaluate(async (ids) => {
     const p = window.sfm.play;
     p.holdTime(true);
-    const out: Record<string, { light: string | null; heavy: string | null }> = {};
+    const out: Record<string, { light: string | null; heavy: string | null; pushed: number }> = {};
     for (const id of ids) {
       p.give(id as never);
       p.simulate({ weapon: id as never }, 0.6);
@@ -52,6 +54,7 @@ test('every melee weapon hits on its own hit picture, light and heavy', async ({
       p.moveEnemy(target, 7.3, 8.5);
       p.simulate({}, 1);
       const hp = () => p.state()!.enemies.find((e) => e.id === target)!.health;
+      const x = () => p.state()!.enemies.find((e) => e.id === target)!.x;
       // The picture on screen in the tick the enemy first loses health.
       const swing = (heavy: boolean): string | null => {
         const h0 = hp();
@@ -64,7 +67,12 @@ test('every melee weapon hits on its own hit picture, light and heavy', async ({
         p.simulate({}, 3);
         return landed;
       };
-      out[id] = { light: swing(false), heavy: swing(true) };
+      const light = swing(false);
+      // How far the light swing pushed it (a blunt weapon's knockback), then back in reach for the heavy one.
+      const pushed = x() - 7.3;
+      p.moveEnemy(target, 7.3, 8.5);
+      p.simulate({}, 1);
+      out[id] = { light, heavy: swing(true), pushed };
     }
     return out;
   }, Object.keys(expected));
@@ -72,4 +80,7 @@ test('every melee weapon hits on its own hit picture, light and heavy', async ({
   for (const [id, want] of Object.entries(expected))
     for (const k of ['light', 'heavy'] as const) if (want[k] && res[id][k] !== want[k]) wrong.push(`${id} ${k}: landed on ${res[id][k]}, its hit picture is ${want[k]}`);
   expect(wrong).toEqual([]);
+  // CB-7: a blunt weapon's blow knocks the enemy back; a knife's does not.
+  expect(res.blackjack.pushed).toBeGreaterThan(0.3);
+  expect(Math.abs(res.kukri.pushed)).toBeLessThan(0.05);
 });
