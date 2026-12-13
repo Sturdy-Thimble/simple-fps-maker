@@ -99,6 +99,8 @@ export const OPTION_HELP: Record<keyof GenOptions, string> = {
   underground:
     "Levels under the map, reached by stairs: 'basement' (one) or 'deep' (a basement and a deeper level under it). Left out or 'off': none.",
   undergroundKind: "With underground: what the levels under the map are: 'sewer', 'tunnels', 'lab', 'bunker', 'parking', 'mine', 'caves', or 'auto' (what suits the theme and place).",
+  upperFloors:
+    "'full': the floors above are connected, purposeful places (rooms joined on each floor, more than one way between them, floors that differ, keys, switches, checkpoints and rewards up there). Left out: the floors above are made as before.",
   players: 'Deathmatch, team and horde: the players the map is made for (2 to 16): the number of starts and how roomy the arena is. Left out: as the size suits.',
   powerups:
     "Power-ups placed where they help (before hard fights and the boss, in battles, off the main way for explorers), each lasting '15', '30' or '60' seconds, 'round' (until the end of the round) or 'game' (the entire game / campaign). Off unless given (false or 'off': off; true: '30'). Placed after the map is made, so the rest of the map stays the same.",
@@ -161,6 +163,9 @@ const options = (raw: unknown, call: string): Partial<GenOptions> => {
   if (under !== undefined && !isUnderground(under)) bad(`${call}: underground ${shown(under)} is not one: ${UNDERGROUND_IDS.join(', ')}.`, "Use underground: 'basement' (or 'off', 'deep').");
   if (o.undergroundKind !== undefined && !isUndergroundKind(o.undergroundKind))
     bad(`${call}: undergroundKind ${shown(o.undergroundKind)} is not one: ${UNDERGROUND_KINDS.join(', ')}.`, "Use undergroundKind: 'sewer' (or 'auto', 'tunnels', 'lab'…).");
+  const upper: unknown = o.upperFloors;
+  if (upper !== undefined && upper !== 'full' && upper !== 'basic')
+    bad(`${call}: upperFloors ${shown(upper)} is not one: full, basic.`, "Use upperFloors: 'full'.");
   if (o.players !== undefined && !(Number.isInteger(o.players) && o.players >= MIN_PLAYERS && o.players <= MAX_PLAYERS))
     bad(`${call}: players ${shown(o.players)} is not a whole number from ${MIN_PLAYERS} to ${MAX_PLAYERS}.`, 'Use players: 8.');
   // DENS: the enemy density.

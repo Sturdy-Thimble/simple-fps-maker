@@ -11,7 +11,7 @@ import { liquidsPass } from './liquids';
 import { addUnderground } from './underground';
 import { createLevel } from '../defaults';
 import { setMapTypes, type MapType } from '../mapTypes';
-import { SKY, type Difficulty, type Environment, type Level, type WeaponId, type WeatherKind } from '../types';
+import { OPEN, SKY, type Difficulty, type Environment, type Level, type WeaponId, type WeatherKind } from '../types';
 import type { StoryDocument, StorySequence } from '../story';
 import type { Dialogue, Speaker } from '../dialogue';
 import type { MoodId } from '../../music/types';
@@ -192,6 +192,12 @@ export interface GenOptions {
   undergroundKind?: UndergroundKind;
   /** ENV: deathmatch, team and horde: the players the map is made for (2 to 16). Absent: as the size suits. */
   players?: number;
+  /**
+   * UPF (owner, 2026-12-13: "upper floors need to become actual playable spaces with a reason to exist"): 'full' builds
+   * the floors above as connected, purposeful places (rooms joined on each floor, more than one way between them, floors
+   * that differ, keys, switches, checkpoints and rewards up there). Absent: the floors above are made as before.
+   */
+  upperFloors?: 'full';
 }
 
 export const ROUTE_IDS = ['straightforward', 'exploring', 'complex'] as const;
@@ -379,7 +385,7 @@ export function normalizeOptions(raw: Partial<GenOptions>): GenOptions {
 }
 
 /** ENV: the environment options a map keeps: each only when it is on and known (absent: the map as before). */
-const ENV_KEYS = ['liquids', 'liquidKinds', 'pits', 'underground', 'undergroundKind', 'players'] as const;
+const ENV_KEYS = ['liquids', 'liquidKinds', 'pits', 'underground', 'undergroundKind', 'players', 'upperFloors'] as const;
 function withEnv(o: GenOptions): GenOptions {
   const env = {
     liquids: cleanAmount(o.liquids),
@@ -388,6 +394,7 @@ function withEnv(o: GenOptions): GenOptions {
     underground: cleanUnderground(o.underground),
     undergroundKind: isUndergroundKind(o.undergroundKind) && o.undergroundKind !== 'auto' ? o.undergroundKind : undefined,
     players: cleanPlayers(o.players),
+    upperFloors: o.upperFloors === 'full' ? ('full' as const) : undefined,
   };
   const out: GenOptions = { ...o, ...env };
   for (const k of ENV_KEYS) if (out[k] === undefined) delete out[k];
@@ -823,11 +830,34 @@ export function buildOnce(
       };
   // BLD (owner, 2026-12-12): a Single building's floors are whole floors, joined room to room, with one or two
   // stairwells per wing (wings.ts); a building with no room for a stairwell is built as before.
+  // UPF (owner, 2026-12-13: "upper floors need to become actual playable spaces with a reason to exist"): with
+  // upperFloors 'full', a Campaign or Co-op map of Auto structure from Layered up, indoors, in a fortress, ruins or a
+  // mixed place, gets whole floors the same way (Layered 3, Complex 4, Epic 5; Small 3 at most), and every whole-floor
+  // building joins rooms side by side and its locked parts up there too. A map where that does not fit is made as
+  // before (the old way's chance and choices).
+  const fullUp =
+    !!storeyIn && o.upperFloors === 'full' && !structure && o.complexity >= 3 && ['indoor', 'fortress', 'ruins', 'mixed'].includes(setting ?? 'indoor');
+  const wingTarget =
+    storeyIn && (structure === 'building' || structure === 'tower') && storeyIn.target
+      ? { ...storeyIn.target, ...(o.upperFloors === 'full' ? { full: true } : {}) }
+      : fullUp
+        ? { floors: o.size === 'small' ? Math.min(3, o.complexity) : o.complexity, share: 1, exact: true, taller: false, full: true }
+        : null;
+  // (UPF, Auto structure: whole floors need rooms on level ground, and a Complex or Epic map's ground steps up and down;
+  // so both are made, the old way on its own stream exactly as before, and the one with more floor up there is kept.)
+  const upperCells = (m: { upper: readonly { cells: readonly { kind: string; floor: string }[] }[] } | null) =>
+    m ? m.upper.reduce((t, f) => t + f.cells.filter((c) => c.kind === 'floor' && c.floor !== OPEN).length, 0) : 0;
   const storeyMade = !storeyIn
     ? null
-    : (structure === 'building' || structure === 'tower') && storeyIn.target
-      ? (buildWings(storeyIn, storeyIn.target) ?? buildStoreys(storeyIn))
-      : buildStoreys(storeyIn);
+    : fullUp && wingTarget
+      ? (() => {
+          const whole = buildWings({ ...storeyIn, rng: srng.fork('storeys-full') }, wingTarget);
+          const old = buildStoreys(storeyIn);
+          return whole && whole.parts.length && upperCells(whole) >= upperCells(old) * 0.8 ? whole : old;
+        })()
+      : wingTarget
+        ? (buildWings(storeyIn, wingTarget) ?? buildStoreys(storeyIn))
+        : buildStoreys(storeyIn);
   const built1: Built =
     storeyMade && storeyMade.parts.length
       ? {
@@ -943,7 +973,7 @@ export function buildOnce(
   // and the keys of a wing with floors above taken up them. A building of several floors is a bigger place, so its
   // things budget grows with its floors (up to the next size's).
   // (Towns and cities: their buildings' floors furnished and named the same way; their keys stay where they are.)
-  if (structure && uppers.length && built.storeys?.length) {
+  if ((structure || fullUp) && uppers.length && built.storeys?.length) {
     const base = placed.stats.budget ?? densityBudget(o.size, o.mode, o.enemyDensity);
     // (ENV: a Skyscraper's many floors up to two sizes' worth; a Massive map's own.)
     const next =
@@ -962,8 +992,9 @@ export function buildOnce(
       rng: rng.fork('building'),
       budget: budget - used - 6,
       straightforward: o.route === 'straightforward',
-      keys: structure === 'building' || structure === 'tower',
+      keys: structure === 'building' || structure === 'tower' || fullUp,
       ...(structure === 'tower' ? { tower: true } : {}),
+      ...(o.upperFloors === 'full' ? { vary: true } : {}),
     });
     floor = shaped.ground;
     uppers = shaped.upper;
@@ -1336,6 +1367,9 @@ function mirrorTeam(f: Level['floors'][number]): Level['floors'][number] {
 }
 
 /** Make a map. Tries the next variation (up to a limit) until one passes every check; the best one if none does. */
+/** For tests: a list to note why each variation was or was not taken (null in the app). */
+export const GEN_DEBUG: { attempts: string[] | null } = { attempts: null };
+
 export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_CONTEXT, now: () => number = () => 0): GenResult {
   const o = normalizeOptions(raw);
   const t0 = now();
@@ -1381,6 +1415,9 @@ export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_
     const rb = roundabout(r);
     const lk = lacks(r);
     const good = r.check.ok && r.score.total >= RULES.bar && (!avoid || alikeOf(r) < RULES.alike) && !padsLost(r) && !rb && lk === 0;
+    GEN_DEBUG.attempts?.push(
+      `${attempt}: check ${r.check.ok ? 'ok' : JSON.stringify(r.check.failures).slice(0, 300)} score ${r.score.total} pads ${padsLost(r)} roundabout ${rb} lacks ${lk}`,
+    );
     if (good) return finish(r, attempt, true);
     if (
       !best ||

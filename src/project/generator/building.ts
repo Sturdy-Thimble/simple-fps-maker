@@ -205,6 +205,8 @@ export interface BuildingInput {
   straightforward: boolean;
   /** Take keys up the stairs (a Single building; towns and cities keep theirs where they are). */
   keys: boolean;
+  /** UPF: each key carried up goes to a floor of its own drawn from the upper half (not always the top), by the code. */
+  vary?: boolean;
   /** ENV: a Skyscraper: its floors' roles (towerRoleOf) and a roof terrace open to the sky on the top floor. */
   tower?: boolean;
 }
@@ -417,6 +419,8 @@ ${role.name.toUpperCase()}`;
 
   // 2. Keys up the stairs: a key in a wing with floors above goes up them, to the room furthest from the stairs.
   let keysUp = 0;
+  // (UPF: its own stream, so nothing else on the floors moves.)
+  const keyRng = rng.fork('key-floors');
   for (const key of i.keys ? ground.things.filter((t) => t.type.startsWith('key_')) : []) {
     const room = built.owner[Math.floor(key.y) * W + Math.floor(key.x)];
     const zone = plan.areas[room]?.zone;
@@ -424,7 +428,8 @@ ${role.name.toUpperCase()}`;
     const ups = i.parts.filter((p) => plan.areas[p.area].zone === zone && p.cells.length);
     if (!ups.length) continue;
     const highest = Math.max(...ups.map((p) => p.floor));
-    const floorK = i.straightforward ? Math.max(1, Math.ceil(highest / 2)) : highest;
+    const half = Math.max(1, Math.ceil(highest / 2));
+    const floorK = i.straightforward ? half : i.vary ? keyRng.int(half, highest) : highest;
     const on = ups.filter((p) => p.floor === floorK);
     if (!on.length) continue;
     const fl = upper[floorK - 1];
@@ -476,6 +481,51 @@ ${role.name.toUpperCase()}`;
     }
     upper[floorK - 1] = nf;
     keysUp++;
+  }
+  // 3. UPF (full floors): a room up there behind a door holds something worth opening it for (the map check's rule: a
+  // door onto an empty sealed room is a fault): an enemy moved in from a room of that floor with two or more, else a
+  // health vial out of the frame-rate budget. Furniture alone does not count.
+  if (i.vary) {
+    const start = ground.things.find((t) => t.type === 'player_start');
+    const isFoe = (t: Thing) => t.type.startsWith('enemy_');
+    for (const p of i.parts) {
+      if (!p.doors?.length || !p.cells.length) continue;
+      const k = p.floor;
+      let f = upper[k - 1];
+      if (!f) continue;
+      const mine = new Set(p.cells);
+      const at = (t: Thing) => Math.floor(t.y) * W + Math.floor(t.x);
+      if (f.things.some((t) => t.type !== 'decoration' && mine.has(at(t)))) continue;
+      const occupied = thingAt(f);
+      const keepSet = new Set(p.keep);
+      const spots = p.cells.filter((n) => {
+        const c = f.cells[n];
+        const x = n % W;
+        const y = Math.floor(n / W);
+        if (occupied.has(n) || keepSet.has(n) || c.kind !== 'floor' || c.floor === OPEN) return false;
+        return !N4.some(([dx, dy]) => f.cells[(y + dy) * W + x + dx]?.kind === 'empty');
+      });
+      if (!spots.length) continue;
+      // (An enemy from the most crowded room of this floor, when it has two or more and a spot here suits one.)
+      const byRoom = new Map<number, Thing[]>();
+      for (const t of f.things) if (isFoe(t)) byRoom.set(built.owner[at(t)], [...(byRoom.get(built.owner[at(t)]) ?? []), t]);
+      const crowd = [...byRoom.entries()].filter(([room, list]) => room !== p.area && list.length >= 2).sort((a, b) => b[1].length - a[1].length)[0];
+      const foeSpot = spots.find((n) => {
+        const c = f.cells[n];
+        if (badFoeCell(c) || c.ceilingHeight - c.floorHeight < 8) return false;
+        return !start || Math.hypot((n % W) + 0.5 - start.x, Math.floor(n / W) + 0.5 - start.y) >= 2 * START_NEAR + 1;
+      });
+      if (crowd && foeSpot !== undefined) {
+        const foe = crowd[1][crowd[1].length - 1];
+        f = { ...f, things: f.things.map((t) => (t.id === foe.id ? { ...t, x: (foeSpot % W) + 0.5, y: Math.floor(foeSpot / W) + 0.5 } : t)) };
+      } else if (left > 0) {
+        const n = spots[Math.floor(spots.length / 2)];
+        f = { ...f, things: [...f.things, { id: `upf-vial-${k}-${p.area}`, type: 'pickup_vial', x: (n % W) + 0.5, y: Math.floor(n / W) + 0.5, angle: 0, props: {} }] };
+        left--;
+        placed++;
+      } else continue;
+      upper[k - 1] = f;
+    }
   }
   return { ground, upper, placed, keysUp, roles };
 }

@@ -123,6 +123,12 @@ export interface StoreyTarget {
   taller: boolean;
   /** ENV: a Skyscraper: its rooms keep going up floor after floor (a tower, not a stepped block). */
   tower?: boolean;
+  /**
+   * UPF (owner, 2026-12-13): the floors above as whole, connected places: rooms side by side open into each other up
+   * there too, and parts of a floor kept apart by a locked door below are joined up there by a door that the same key
+   * opens (wings.ts). Absent: the floors are made as before.
+   */
+  full?: boolean;
 }
 
 export function storeyTarget(s: StructureId, floors: number, density: BuildingDensity): StoreyTarget {

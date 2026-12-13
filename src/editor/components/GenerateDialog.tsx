@@ -84,8 +84,10 @@ interface EnvChoice {
   undergroundKind: UndergroundKind;
   /** Deathmatch, team and horde: players the map is made for (null: as the size suits). */
   players: number | null;
+  /** UPF: Campaign and Co-op: the floors above as whole, connected floors (on for new maps). */
+  upper: 'full' | 'basic';
 }
-const ENV: EnvChoice = { liquids: 'some', kinds: [], pits: 'off', underground: 'off', undergroundKind: 'auto', players: null };
+const ENV: EnvChoice = { liquids: 'some', kinds: [], pits: 'off', underground: 'off', undergroundKind: 'auto', players: null, upper: 'full' };
 /** The generator options of the environment choices (each left out when off). */
 function envOptions(e: EnvChoice, mode: string | undefined): Partial<GenOptions> {
   const versus = mode === 'deathmatch' || mode === 'team' || mode === 'horde';
@@ -96,9 +98,10 @@ function envOptions(e: EnvChoice, mode: string | undefined): Partial<GenOptions>
     underground: e.underground === 'off' ? undefined : e.underground,
     undergroundKind: e.underground !== 'off' && e.undergroundKind !== 'auto' ? e.undergroundKind : undefined,
     players: versus && e.players ? e.players : undefined,
+    upperFloors: !versus && e.upper !== 'basic' ? 'full' : undefined,
   };
 }
-const ENV_KEYS = ['liquids', 'liquidKinds', 'pits', 'underground', 'undergroundKind', 'players'] as const;
+const ENV_KEYS = ['liquids', 'liquidKinds', 'pits', 'underground', 'undergroundKind', 'players', 'upperFloors'] as const;
 
 interface Saved {
   options: Partial<GenOptions>;
@@ -109,7 +112,8 @@ interface Saved {
   env: EnvChoice;
 }
 const LS = 'sfm.generate.last';
-const SAVED: Saved = { options: {}, locks: [], chaos: 20, run: { count: 4, varyThemes: false, sameMusic: true }, more: false, env: ENV };
+// (UPF, owner 2026-12-13: "the maps overall are too small": a first map is Large; a size chosen is remembered.)
+const SAVED: Saved = { options: { size: 'large' }, locks: [], chaos: 20, run: { count: 4, varyThemes: false, sameMusic: true }, more: false, env: ENV };
 function loadSaved(): Saved {
   try {
     const v = JSON.parse(localStorage.getItem(LS) ?? 'null');
@@ -607,6 +611,22 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
               )}
             </span>
           </Field>
+          {!versus && (
+            <Field
+              label="Upper floors"
+              hint="Whole floors: rooms joined on each floor with more than one way round, locked parts opened by the same key, keys and rewards up there. Basic: the floors above as before."
+            >
+              <Segmented
+                value={env.upper}
+                options={[
+                  { value: 'full' as const, label: 'Whole floors', tip: 'Connected floors with a reason to climb (new maps)' },
+                  { value: 'basic' as const, label: 'Basic', tip: 'The floors above as they were made before' },
+                ]}
+                onChange={(upper) => setEnv({ upper })}
+                testId="gen-upper"
+              />
+            </Field>
+          )}
           <Field label="Pits" hint="Pits, trenches, shafts and collapsed floors, with bridges over them and steps out of them.">
             <Segmented
               value={env.pits}

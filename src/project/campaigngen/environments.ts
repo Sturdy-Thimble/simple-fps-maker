@@ -165,5 +165,7 @@ export function missionEnvironment(
       if (d.undergroundKind) o.undergroundKind = d.undergroundKind;
     } else if (d.undergroundKind && o.underground) o.undergroundKind = d.undergroundKind;
   }
+  // UPF: a varied campaign's floors above are whole, connected floors.
+  o.upperFloors = 'full';
   return o;
 }

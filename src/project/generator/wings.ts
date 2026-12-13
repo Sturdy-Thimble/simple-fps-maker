@@ -22,7 +22,7 @@
 import { createFloor, EMPTY_CELL } from '../defaults';
 import { doorAxis, placeDoor } from '../ops';
 import { buildSpace, cellSpan, reachableSpans } from '../space';
-import { FLOOR_SPACING, OPEN, SKY, type Cell, type Floor } from '../types';
+import { FLOOR_SPACING, OPEN, SKY, type Cell, type Floor, type KeyColor } from '../types';
 import type { Area } from './plan';
 import { roomDoorTexture } from './roomDoors';
 import {
@@ -57,6 +57,8 @@ const N8: readonly [number, number][] = [...N4, [1, 1], [1, -1], [-1, 1], [-1, -
 
 /** A room's height: its tallest ceiling inside (halls of 16 and more keep their height). */
 const TALL = 16;
+/** UPF: a hall this tall is the building's landmark and keeps its height (full floors). */
+const LANDMARK = 21;
 /** A wing this big gets a second stairwell. */
 const SECOND_STAIRS = 5;
 /** How likely a room of the wing goes on up to the next floor (floor 3 and up; floor 2 always). */
@@ -67,6 +69,9 @@ const TOWER_GOES_UP = 0.94;
 const LOOP = 0.55;
 /** A wing of one room gets a floor above only when it has this many cells to stand on (else it is a box up a stair). */
 const LONE_ROOM = 40;
+
+/** For tests: a list to trace what the floor builder decided (null in the app). */
+export const WINGS_DEBUG: { trace: string[] | null } = { trace: null };
 
 /** One open way between two rooms of a wing on the ground: the cells it takes (doorways and corridor). */
 interface Join {
@@ -88,7 +93,7 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
   if (startCell < 0 || target.floors < 2) return null;
   const shell = { ...i.level, width: W, height: H };
   const ground0 = built.floor;
-  const tr = i.trace;
+  const tr = i.trace ?? WINGS_DEBUG.trace ?? undefined;
 
   // The cells round every doorway: a stairwell keeps off them.
   // (Every doorway, not only the openings' own: a way's far end is a doorway too.)
@@ -105,11 +110,26 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
       for (let x = r.x0; x <= r.x1; x++) if (built.owner[y * W + x] === a.id) t = Math.max(t, ground0.cells[y * W + x].ceilingHeight);
     return t;
   };
-  const rooms = plan.areas.filter(
-    (a) =>
-      a.kind === 'room' && a.floorHeight === 0 && a.role !== 'boss' && !built.balconies.has(a.id) && built.looks[a.id]?.ceiling !== SKY && tallOf(a) < TALL,
+  const level0 = (a: Area) => a.kind === 'room' && a.floorHeight === 0 && a.role !== 'boss' && !built.balconies.has(a.id) && built.looks[a.id]?.ceiling !== SKY;
+  // UPF: a whole building keeps its landmark halls (every hall of LANDMARK steps and more, else its biggest hall) at
+  // their height; its other tall rooms take floors above like any room, so a floor is not cut in pieces round them.
+  const halls = target.full ? plan.areas.filter((a) => level0(a) && tallOf(a) >= TALL) : [];
+  const landmarks = new Set(
+    (halls.some((a) => tallOf(a) >= LANDMARK) ? halls.filter((a) => tallOf(a) >= LANDMARK) : [...halls].sort((p, q) => q.rect.w * q.rect.h - p.rect.w * p.rect.h || p.id - q.id).slice(0, 1)).map((a) => a.id),
   );
+  const rooms = plan.areas.filter((a) => level0(a) && (tallOf(a) < TALL || (target.full && !landmarks.has(a.id))));
   const ok = new Set(rooms.map((a) => a.id));
+  if (tr) {
+    const all = plan.areas.filter((a) => a.kind === 'room');
+    const why = (a: Area) =>
+      a.floorHeight !== 0 ? `height ${a.floorHeight}` : a.role === 'boss' ? 'boss' : built.balconies.has(a.id) ? 'balcony' : built.looks[a.id]?.ceiling === SKY ? 'sky' : tallOf(a) >= TALL ? `tall ${tallOf(a)}` : '';
+    const counts = new Map<string, number>();
+    for (const a of all) {
+      const w = why(a).replace(/-?\d+/, (m) => (Math.abs(+m) <= 2 ? '±2' : Math.abs(+m) <= 4 ? '±4' : m));
+      if (w) counts.set(w, (counts.get(w) ?? 0) + 1);
+    }
+    tr.push(`rooms ${all.length}, kept ${rooms.length}; left out: ${[...counts].map(([k, v]) => `${k} ×${v}`).join(', ')}; yards ${plan.areas.filter((a) => a.kind !== 'room').length}`);
+  }
   for (const a of plan.areas)
     if (a.kind === 'room')
       for (let y = a.rect.y; y < a.rect.y + a.rect.h; y++)
@@ -126,13 +146,44 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
     return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 && built.owner[k] === a.id;
   };
 
+  /**
+   * UPF: the doorway between rooms a and b when b lies right of or below a with only wall between their insides (one to
+   * three cells of it, all wall on the ground): two cells wide, in the middle of the stretch they share (kept off the
+   * corners). Null when they do not sit so.
+   */
+  const sideBySide = (a: Area, b: Area): number[] | null => {
+    const ra = insideOf(a);
+    const rb = insideOf(b);
+    const wallAll = (list: number[]) => list.every((n) => ground0.cells[n].kind === 'wall' && !doors.has(n));
+    const pick = (lo: number, hi: number) => (hi < lo ? -1 : lo + Math.floor((hi - lo) / 2));
+    if (rb.x0 > ra.x1 && rb.x0 - ra.x1 - 1 >= 1 && rb.x0 - ra.x1 - 1 <= 3) {
+      const y = pick(Math.max(ra.y0, rb.y0) + 1, Math.min(ra.y1, rb.y1) - 2);
+      if (y < 0) return null;
+      const out: number[] = [];
+      for (let x = ra.x1 + 1; x < rb.x0; x++) out.push(y * W + x, (y + 1) * W + x);
+      return out.every((n) => !inside(a, n) && !inside(b, n)) && wallAll(out) && inside(a, y * W + ra.x1) && inside(b, y * W + rb.x0) && inside(a, (y + 1) * W + ra.x1) && inside(b, (y + 1) * W + rb.x0) ? out : null;
+    }
+    if (rb.y0 > ra.y1 && rb.y0 - ra.y1 - 1 >= 1 && rb.y0 - ra.y1 - 1 <= 3) {
+      const x = pick(Math.max(ra.x0, rb.x0) + 1, Math.min(ra.x1, rb.x1) - 2);
+      if (x < 0) return null;
+      const out: number[] = [];
+      for (let y = ra.y1 + 1; y < rb.y0; y++) out.push(y * W + x, y * W + x + 1);
+      return out.every((n) => !inside(a, n) && !inside(b, n)) && wallAll(out) && inside(a, ra.y1 * W + x) && inside(b, rb.y0 * W + x) && inside(a, ra.y1 * W + x + 1) && inside(b, rb.y0 * W + x + 1) ? out : null;
+    }
+    return null;
+  };
+
   // 1. The ways between rooms of one zone (no gate, no shortcut): the floors above follow them.
   const joins: Join[] = [];
+  /** UPF: the gates between rooms (a locked door below): joined up there only through a door the same key opens. */
+  const gates: (Join & { key: KeyColor; texture: string })[] = [];
   plan.links.forEach((l, li) => {
-    if (l.kind !== 'open' || !ok.has(l.a) || !ok.has(l.b)) return;
+    if (!ok.has(l.a) || !ok.has(l.b)) return;
+    const gate = l.kind === 'gate' && !!l.key && !!target.full;
+    if (l.kind !== 'open' && !gate) return;
     const A = plan.areas[l.a];
     const B = plan.areas[l.b];
-    if (A.zone !== B.zone) return;
+    if (A.zone !== B.zone && !gate) return;
     if (!built.openings.some((o) => o.link === li)) return;
     // The way as it stands on the ground (an opening records its doorway, not always the corridor): the shortest walk
     // from room A to room B over cells that are no room's inside, then the corridor's width round it.
@@ -175,7 +226,8 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
     if (end < 0 || inside(A, end)) return;
     const line: number[] = [];
     for (let n = end; n >= 0 && !inside(A, n); n = prev.get(n) ?? -1) line.push(n);
-    if (line.length > 30) return;
+    // (UPF: a whole floor follows a longer corridor too, so rooms a long way apart below are one floor up there.)
+    if (line.length > (target.full ? 60 : 30)) return;
     const path = new Set(line);
     for (const n of line) {
       const x = n % W;
@@ -188,8 +240,28 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
     const cells = [...path];
     // (It must reach into both rooms.)
     const touches = (X: Area) => cells.some((k) => N4.some(([dx, dy]) => inside(X, k + dy * W + dx)));
-    if (cells.length && cells.length <= 40 && touches(A) && touches(B)) joins.push({ a: l.a, b: l.b, cells });
+    if (!cells.length || cells.length > (target.full ? 120 : 40) || !touches(A) || !touches(B)) return;
+    if (gate) {
+      const o = built.openings.find((x) => x.link === li && x.door === 'key');
+      const texture = (o && ground0.cells[o.at.y * W + o.at.x].door?.texture) || 'door_metal';
+      gates.push({ a: l.a, b: l.b, cells, key: l.key!, texture });
+    }
+    else joins.push({ a: l.a, b: l.b, cells });
   });
+  // UPF: rooms of one zone side by side (only their walls between them) open into each other on the floors above too,
+  // through a doorway two cells wide in the middle of the wall they share; so a floor is one place with more than one
+  // way round it, not rooms reached one by one along the ways below.
+  if (target.full) {
+    const joined = new Set(joins.map((j) => `${Math.min(j.a, j.b)}:${Math.max(j.a, j.b)}`));
+    for (const A of rooms)
+      for (const B of rooms) {
+        if (A.id >= B.id || A.zone !== B.zone || joined.has(`${A.id}:${B.id}`)) continue;
+        const cells = sideBySide(A, B) ?? sideBySide(B, A);
+        if (!cells) continue;
+        joins.push({ a: A.id, b: B.id, cells });
+        joined.add(`${A.id}:${B.id}`);
+      }
+  }
 
   // 2. The wings: rooms joined by those ways (each its own zone).
   const wingOf = new Map<number, number>();
@@ -309,6 +381,60 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
         if (inside(a, n) && c.kind === 'floor' && c.floor !== OPEN) out.push(n);
       }
     return out;
+  };
+
+  /** UPF: way g on floor k with a door the gate's key opens, in its doorway into room a or b; null when none fits. */
+  let lockWhy = '';
+  const lockWay = (floors: Floor[], k: number, g: Join & { key: KeyColor; texture: string }): Floor[] | null => {
+    lockWhy = '';
+    const off = new Set<number>(parts.flatMap((p) => (p.floor === k ? p.keep : p.floor === k + 1 ? (p.flight ?? []) : [])));
+    for (const X of [plan.areas[g.a], plan.areas[g.b]]) {
+      const r = insideOf(X);
+      const onWall = (n: number) => {
+        const x = n % W;
+        const y = (n - x) / W;
+        return x >= X.rect.x && x < X.rect.x + X.rect.w && y >= X.rect.y && y < X.rect.y + X.rect.h && (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1);
+      };
+      const entry = g.cells.filter((n) => onWall(n) && N4.some(([dx, dy]) => inside(X, n + dy * W + dx)));
+      if (!entry.length) {
+        lockWhy += ` ${X.id}:no entry`;
+        continue;
+      }
+      // (A doorway one cell wide is walked through towards the room's inside.)
+      const one = entry.length === 1;
+      const row = one ? inside(X, entry[0] - W) || inside(X, entry[0] + W) : entry.every((n) => Math.floor(n / W) === Math.floor(entry[0] / W));
+      const col = one ? !row : entry.every((n) => n % W === entry[0] % W);
+      if (!row && !col) {
+        lockWhy += ` ${X.id}:not a line (${entry.length})`;
+        continue;
+      }
+      const line = [...entry].sort((p, q) => p - q);
+      const d = line[Math.floor((line.length - 1) / 2)];
+      const walls = line.filter((n) => n !== d);
+      if ([d, ...walls].some((n) => off.has(n) || N8.some(([dx, dy]) => off.has(n + dy * W + dx)))) {
+        lockWhy += ` ${X.id}:by stairs`;
+        continue;
+      }
+      const cells = floors[k].cells.slice();
+      const dc = cells[d];
+      if (dc.kind !== 'floor' || dc.floor === OPEN || dc.stairs !== undefined || dc.door) {
+        lockWhy += ` ${X.id}:cell ${dc.kind}`;
+        continue;
+      }
+      const across = row ? [d - W, d + W] : [d - 1, d + 1];
+      if (across.some((n) => cells[n]?.kind !== 'floor' || cells[n].floor === OPEN || cells[n].stairs !== undefined || cells[n].floorHeight !== dc.floorHeight)) {
+        lockWhy += ` ${X.id}:across ${across.map((n) => `${cells[n]?.kind}${cells[n]?.floor === OPEN ? '/open' : ''}@${cells[n]?.floorHeight}`).join(',')}`;
+        continue;
+      }
+      for (const n of walls) cells[n] = wallOf(X);
+      const fl = placeDoor({ ...floors[k], cells }, { x: d % W, y: Math.floor(d / W) }, { key: g.key, texture: g.texture });
+      if (fl.cells[d].door?.key !== g.key || doorAxis(fl, { x: d % W, y: Math.floor(d / W) }) !== (row ? 'y' : 'x')) {
+        lockWhy += ` ${X.id}:door ${fl.cells[d].door ? 'axis' : 'refused'}`;
+        continue;
+      }
+      return floors.map((f, m) => (m === k ? fl : f));
+    }
+    return null;
   };
 
   for (const wing of order) {
@@ -468,6 +594,42 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
       }
     }
   }
+  // UPF: parts of a floor kept apart by a locked door below are joined up there too, through a door locked with the
+  // same key (in the doorway into one of the two rooms, a wall either side), so a floor is one place and no lock is
+  // walked round: when that door cannot be placed, the way is not made.
+  let gateDoors = 0;
+  if (tr && target.full) {
+    const gl = plan.links.filter((l) => l.kind === 'gate');
+    tr.push(`gates ${gl.length}: both rooms kept ${gl.filter((l) => ok.has(l.a) && ok.has(l.b)).length}, ways found ${gates.length}; ${gates.map((g) => `${g.a}-${g.b} floors ${[1, 2, 3, 4, 5, 6, 7].filter((k) => at.has(key(k, g.a)) && at.has(key(k, g.b))).join('/') || 'none'} (${[1, 2, 3, 4].filter((k) => at.has(key(k, g.a))).length}/${[1, 2, 3, 4].filter((k) => at.has(key(k, g.b))).length})`).join(', ')}`);
+    tr.push(`gate rooms: ${gl.map((l) => `${l.a}(${plan.areas[l.a].kind}${ok.has(l.a) ? '' : ' out'})-${l.b}(${plan.areas[l.b].kind}${ok.has(l.b) ? '' : ' out'})`).join(', ')}`);
+  }
+  if (target.full && base)
+    for (const g of gates)
+      for (let k = 1; k < stack.length; k++) {
+        if (!at.has(key(k, g.a)) || !at.has(key(k, g.b)) || !base) continue;
+        const locked = lockWay(connect(stack, k, g), k, g);
+        if (!locked) {
+          notes.push(`The locked way between rooms ${g.a} and ${g.b} on floor ${k + 1}: no doorway for its door (${lockWhy.trim()}).`);
+          continue;
+        }
+        // (Its own: the two wings and their own ways up here, so a step into any third part is a leak and the way is
+        // left out: a third wing is behind a lock of its own.)
+        const both = [...(wings.get(find(g.a)) ?? []), ...(wings.get(find(g.b)) ?? [])];
+        const ids = new Set(both.map((a) => a.id));
+        const theirs = (joinsAt[k] ?? []).filter((j) => ids.has(j.a) || ids.has(j.b)).flatMap((j) => j.cells);
+        const v: Base | string = verify(shell, base, locked, k, ownOf(both, W, [...theirs, ...g.cells]), new Set(), -1, built, startCell);
+        if (typeof v === 'string') {
+          notes.push(`The locked way between rooms ${g.a} and ${g.b} on floor ${k + 1} was left out: ${v}.`);
+          continue;
+        }
+        stack.splice(0, stack.length, ...locked);
+        base = v;
+        ways[k].push(...g.cells);
+        joinsAt[k].push(g);
+        gateDoors++;
+      }
+  if (gateDoors) tr?.push(`locked ways up there: ${gateDoors}`);
+
   if (!parts.length || !base) {
     if (tr) tr.push(...notes.slice(0, 200));
     return null;
@@ -491,6 +653,8 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
     const made: { part: StoreyPart; cell: number }[] = [];
     const narrowed: number[] = [];
     for (const j of joinsAt[k] ?? []) {
+      // (UPF: a locked way up there has its door already.)
+      if ('key' in j) continue;
       const others = new Set((joinsAt[k] ?? []).filter((o) => o !== j).flatMap((o) => o.cells));
       // (A room the stairs come up into or go up from is the floor's hall: its doorways get a door only when the other
       // room cannot have it, and never beside its landing or stairs.)
