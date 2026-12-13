@@ -36,6 +36,7 @@ import { ENEMY_DENSITIES, isEnemyDensity } from '../project/generator/rules';
 import { isRespawnChoice, withRespawn, type RespawnChoice } from '../project/checkpointgen/respawn';
 import { POWER_DURATIONS, isDuration } from '../project/powers';
 import { DENSITY_IDS, STRUCTURE_IDS, isStructure } from '../project/generator/structure';
+import { AMOUNT_IDS, LIQUID_KINDS, MAX_PLAYERS, MIN_PLAYERS, UNDERGROUND_IDS, UNDERGROUND_KINDS, isAmount, isLiquidKind, isUnderground, isUndergroundKind } from '../project/generator/envgen';
 
 /** What each option means, in plain words (sfm.generator.options().explain). */
 export const OPTION_HELP: Record<keyof GenOptions, string> = {
@@ -146,6 +147,20 @@ const options = (raw: unknown, call: string): Partial<GenOptions> => {
     bad(`${call}: floors ${shown(o.floors)} is not a whole number from 1 to 5.`, 'Use floors: 3.');
   if (o.buildings !== undefined && !(DENSITY_IDS as readonly unknown[]).includes(o.buildings))
     bad(`${call}: buildings ${shown(o.buildings)} is not one: ${DENSITY_IDS.join(', ')}.`, "Use buildings: 'some' (or 'few', 'many').");
+  // ENV: liquids, pits, levels under the map, players ('off' is accepted and means none).
+  for (const k of ['liquids', 'pits'] as const) {
+    const v: unknown = o[k];
+    if (v !== undefined && !isAmount(v)) bad(`${call}: ${k} ${shown(v)} is not one: ${AMOUNT_IDS.join(', ')}.`, `Use ${k}: 'some' (or 'off', 'lots').`);
+  }
+  const kinds: unknown = o.liquidKinds;
+  if (kinds !== undefined && !(Array.isArray(kinds) && kinds.every(isLiquidKind)))
+    bad(`${call}: liquidKinds ${shown(kinds)} is not a list of: ${LIQUID_KINDS.join(', ')}.`, "Use liquidKinds: ['water', 'lava'].");
+  const under: unknown = o.underground;
+  if (under !== undefined && !isUnderground(under)) bad(`${call}: underground ${shown(under)} is not one: ${UNDERGROUND_IDS.join(', ')}.`, "Use underground: 'basement' (or 'off', 'deep').");
+  if (o.undergroundKind !== undefined && !isUndergroundKind(o.undergroundKind))
+    bad(`${call}: undergroundKind ${shown(o.undergroundKind)} is not one: ${UNDERGROUND_KINDS.join(', ')}.`, "Use undergroundKind: 'sewer' (or 'auto', 'tunnels', 'lab'…).");
+  if (o.players !== undefined && !(Number.isInteger(o.players) && o.players >= MIN_PLAYERS && o.players <= MAX_PLAYERS))
+    bad(`${call}: players ${shown(o.players)} is not a whole number from ${MIN_PLAYERS} to ${MAX_PLAYERS}.`, 'Use players: 8.');
   // DENS: the enemy density.
   if (o.enemyDensity !== undefined && !isEnemyDensity(o.enemyDensity))
     bad(`${call}: enemyDensity ${shown(o.enemyDensity)} is not one: ${ENEMY_DENSITIES.join(', ')}.`, "Use enemyDensity: 'normal' (or 'sparse', 'increased', 'heavy').");
