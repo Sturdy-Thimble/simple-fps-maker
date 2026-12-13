@@ -1,0 +1,27 @@
+SIMPLE FPS MAKER RETRO - CREDITS
+============================================================
+
+Simple FPS Maker Retro
+  Directed and assembled by one person: eonstoeons on GitHub
+  https://github.com/eonstoeons/simple-fps-maker
+  Developed with the help of AI tools, including Claude Code.
+
+License
+  The app is open source under the MIT licence.
+  All built-in textures, sprites, sounds and icons are original and made for
+  this project.
+
+Libraries in the app (each under its own licence)
+  React and React DOM            MIT
+  Lucide icons (lucide-react)    ISC
+  Barlow, Big Shoulders Display and JetBrains Mono fonts (via Fontsource)
+                                 SIL Open Font License 1.1
+
+Built with
+  TypeScript, Vite, Vitest and Playwright (development tools; not part of
+  the games you export).
+
+Promotional material
+  Screenshots and videos are real captures of the app. The promo music bed
+  was synthesised with ffmpeg from plain sine tones: original, no
+  third-party music or samples.
