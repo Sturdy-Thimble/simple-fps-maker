@@ -540,6 +540,14 @@ map; the game never changes the project.
   explode, grenades fall, bounce and go off after two seconds, plasma flies straight,
   arrows and bolts fall a little, can go through enemies (`pierce`), hit harder on the
   head (the top fifth of the body), and may leave an arrow or bolt pickup where they land.
+- **Explosives (EX)** (`src/runtime/explosives.ts`, `src/assets/explosive.ts`): a weapon
+  library weapon with an `explosive` block (detonation impact / fuse / proximity / remote,
+  what it sticks to, bounce, fall, salvo, cluster, vortex pull, how many out at once) has
+  shots that carry charge state (`ex`) in the same `rockets` list; `tickRockets` hands those
+  to `tickCharge` (through a small host: the game's `pointAt`, `crossesSurface`,
+  `shotStrikes`, `floorBelow` and `blast`), and leaves every other shot to the old code.
+  A remote charge goes off on the aim control (`detonate`; a guest sends `boom`); charges
+  laid or stuck to a wall are kept in a quick save (`QuickSave.charges`).
 - **Bows** (`tickWeapon`): holding fire draws (`drawing`, `drawn` 0 to 1); letting go
   fires with that power. Their magazine is one arrow and the "reload" is nocking the next.
 - **Aiming down the sights** (`tickAim`, `src/project/aiming.ts`): off unless the creator

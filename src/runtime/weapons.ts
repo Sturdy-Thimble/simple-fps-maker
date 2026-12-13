@@ -9,6 +9,8 @@ import type { ArcherySettings } from '../project/types';
 import { onProjectWeapons, PACK_WEAPON_LIST, type PackWeapon } from '../assets/weaponPacks';
 import { defaultFeel, feelKindOf, resolveFeel, type FeelKind, type FeelSource, type WeaponFeel } from '../project/feel';
 import { dualDefault, meleeDefault, meleeStyleOf, penetrationDefault, type DualMeta, type MeleeMeta, type PenetrationMeta } from '../project/weaponMeta';
+import type { ExplosiveSpec } from '../assets/explosive';
+import { chargeSprites } from '../assets/builtin';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -104,6 +106,13 @@ export interface WeaponDef {
   penetration?: PenetrationMeta;
   /** Melee weapons: how the swing works (game.ts strike): its style, width, most targets, knockback and stagger. */
   melee?: MeleeMeta;
+  // ---- EX (explosive weapon variety): a separate block, so other weapon fields merge cleanly.
+  /**
+   * An explosive weapon of the weapon library: how its shots are thrown, laid or fired, what they stick to and how they
+   * go off (src/assets/explosive.ts; the game's side is src/runtime/explosives.ts). Its pictures as sprite ids: `size`
+   * (map units) of the flying ones; `restSize` of the laid ones (drawn as pickups are: 64 pixels for half a unit).
+   */
+  explosive?: Omit<ExplosiveSpec, 'sprite'> & { sprite?: { flying: string[]; rest: string[]; size: number; restSize: number } };
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
@@ -238,7 +247,7 @@ export function feelSourceOf(def: WeaponDef, p?: PackWeapon): FeelSource {
     ...(def.burst ? { burst: def.burst } : {}),
     frames: def.frames,
     melee: base === 'knife' || base === 'axe',
-    thrown: !!def.thrown,
+    thrown: !!def.thrown || !!def.explosive?.thrown,
   };
 }
 /**
@@ -281,6 +290,8 @@ const timeTo = (frames: readonly [string, number][], name: string | undefined): 
 };
 /** Metres in a map unit (a cell): the player, 6 height steps (0.75 of a unit), is about 1.8 m tall. */
 const METRES_PER_UNIT = 2.4;
+/** EX: map units across a pickup-style picture (64 pixels at 128 a unit): an explosive's laid pictures are drawn so. */
+const PICKUP_UNITS = 0.5;
 
 /**
  * A pack weapon's WeaponDef: how its base works, with the pack's numbers, pictures, firing
@@ -344,6 +355,17 @@ export function packWeaponDef(p: PackWeapon, base: WeaponDef): WeaponDef {
     def.flash = 0;
   }
   if (p.semi) def.semi = true;
+  // EX: an explosive weapon's own way of flying, sticking and going off; its speed and blast radius over its base's.
+  if (p.explosive) {
+    const { sprite, ...ex } = p.explosive;
+    def.explosive = { ...ex };
+    if (sprite) def.explosive.sprite = { ...chargeSprites(p.id), size: sprite.size / METRES_PER_UNIT, restSize: PICKUP_UNITS };
+    const pr = base.projectile ?? { speed: 13, radius: 0 };
+    def.projectile = { ...pr, speed: ex.speed ?? pr.speed, radius: ex.radius ?? pr.radius };
+    if (ex.thrown) def.flash = 0;
+    // Several rounds a throw (a vortex charge's energy cells), as a Weapon Studio weapon's ammoPerShot.
+    if (ex.cost && ex.cost > 1) def.ammoPerShot = ex.cost;
+  }
   def.feel = defaultFeel(feelSourceOf(def, p));
   return applyCombatMeta(def, p);
 }

@@ -168,6 +168,7 @@ import { findSafeSpot, validateSpawn, walkRegion, type SpawnAt, type SpawnBody, 
 import { usedPackWeapons, usedPictures } from '../assets/used';
 import { getPackWeapon } from '../assets/weaponPacks';
 import { SWITCH_TIME, WEAPONS, type WeaponDef } from './weapons';
+import { chargeGravity, isLaid, newCharge, salvoAims, tickCharge, type ChargeHost, type ChargeState } from './explosives';
 import {
   feelKickDegrees,
   feelPicture,
@@ -254,6 +255,8 @@ const GRENADE_GRAVITY = 70;
 /** Grenades go off this many seconds after leaving the launcher, and keep this much speed when they bounce. */
 const GRENADE_FUSE = 2;
 const GRENADE_BOUNCE = 0.5;
+/** EX: how far up (radians) a thrown charge leaves the hand, over where the player looks. */
+const THROW_LOB = 0.22;
 /** The top part of a body that counts as the head, for arrow and bolt headshots. */
 const HEAD_SHARE = 0.2;
 const ZAP_TIME = 0.25;
@@ -648,6 +651,8 @@ interface Rocket {
   /** How many more bodies it can pass through, and the ones it already went through. */
   pierce?: number;
   through?: string[];
+  /** EX: a shot of an explosive weapon of the weapon library: how it waits, sticks and goes off (src/runtime/explosives.ts). */
+  ex?: ChargeState;
 }
 
 /** What a weapon's shot is when it flies (in snapshot order: the index goes over the network). */
@@ -836,6 +841,12 @@ export interface QuickSave {
   lifts: { floor?: number; x?: number; y?: number; pos: number; target: number; wait: number; held: boolean }[];
   /** fuse: seconds until a lit barrel goes off, -1 when not lit (older saves: none). */
   barrels: { id: string; gone: boolean; health: number; fuse?: number }[];
+  /**
+   * EX: explosive charges laid on a floor or stuck to a wall then (a proximity mine, a remote charge): they are still
+   * there. Shots in flight and charges stuck to bodies are not kept (a load clears them, as it clears every shot).
+   * Older saves: none.
+   */
+  charges?: { w: WeaponId; x: number; y: number; z: number; owner: number; rest: boolean; arm?: number; fuse?: number; boost?: number }[];
   /** The flashlight, the breath left under water (seconds) and what each health station holds (older saves: none). */
   torch?: { on: boolean; battery: number };
   air?: number;
@@ -1074,9 +1085,26 @@ export interface GameState {
   aim: { t: number; zoom: number };
   /**
    * Shots flying now: rockets, grenades, plasma, arrows and crossbow bolts. `weapon`: the weapon that fired it
-   * (when not the rocket launcher); `picture`: a thrown weapon's picture drawn for it.
+   * (when not the rocket launcher); `picture`: a thrown weapon's picture drawn for it. `charge` (EX: an explosive weapon's
+   * shot): laid on a floor, stuck (to a surface, an enemy or a player), armed, tripped, a bomblet, pulling, fuse left.
    */
-  shotsFlying: { kind: string; x: number; y: number; z: number; weapon?: WeaponId; picture?: string }[];
+  shotsFlying: {
+    kind: string;
+    x: number;
+    y: number;
+    z: number;
+    weapon?: WeaponId;
+    picture?: string;
+    charge?: {
+      rest: boolean;
+      stuck: 'surface' | 'enemy' | 'fighter' | null;
+      armed: boolean;
+      tripped: boolean;
+      bomblet: boolean;
+      pulling: boolean;
+      fuse: number | null;
+    };
+  }[];
   /** The last arrow or bolt of the player's that hit the head ('head') or critically ('crit'). */
   lastShotNote: 'head' | 'crit' | null;
   /** Recharge and health stations: health left in each health station. */
@@ -1258,6 +1286,10 @@ export class Game {
   private fx: Effects;
   private weather: Weather;
   private rockets: Rocket[] = [];
+  /** EX: shots made while the shots fly (a cluster's bomblets), joining them at the end of the tick. */
+  private chargesBorn: Rocket[] = [];
+  /** EX: the aim control was down last tick (a remote charge is set off on the press, not while it is held). */
+  private detonateHeld = false;
   private fireballs: Fireball[] = [];
   private dynamic = new MeshBuilder(64);
   private blockers: Blocker[] = [];
@@ -4979,6 +5011,11 @@ export class Game {
     const w = this.weapon;
     const def = this.defs[w];
     const ammoType = WEAPON_AMMO[w];
+    // EX: a remote charge in hand: a press of the aim control sets off every one this player has out (also mid-reload).
+    if (def.explosive?.detonation === 'remote') {
+      if (c.aim && !this.detonateHeld && this.detonate(this.me.slot) > 0) this.play('button');
+      this.detonateHeld = !!c.aim;
+    }
     if (this.reloadLeft > 0) {
       this.reloadLeft -= dt;
       this.reloadQueued = false;
@@ -5185,7 +5222,7 @@ export class Game {
     // Weapon library weapons after the game's own (never one that works like the rocket or grenade launcher).
     for (const w of ALL_WEAPON_IDS) {
       const base = this.defs[w].base;
-      if (base && !isMelee(w) && base !== 'rocket' && base !== 'grenade') order.push(w);
+      if (base && !isMelee(w) && base !== 'rocket' && base !== 'grenade' && !this.defs[w].explosive) order.push(w);
     }
     for (const w of [...order, ...ALL_WEAPON_IDS.filter((x) => isMelee(x) && x !== 'knife'), 'knife'] as WeaponId[]) {
       if (!this.owned.has(w)) continue;
@@ -5232,7 +5269,8 @@ export class Game {
       this.ejects.push({ left: Math.min(cs.delay, this.reloadLeft * 0.9), w: this.weapon, n, reload: true });
     }
     // A bow just nocks the next arrow, quietly; a crossbow winds and loads; a thrown weapon takes the next one in hand.
-    if (def.archery?.draw || (def.thrown && def.reload < 0.3)) return;
+    // (EX: so does a thrown or laid charge: no gun's reload sound.)
+    if (def.archery?.draw || (def.thrown && def.reload < 0.3) || def.explosive?.thrown) return;
     // Its sound fitted to the weapon and to the time this reload takes (over before the reload is).
     this.play(def.archery ? 'crossbow_reload' : 'reload', { reload: reloadCue(def, this.reloadLeft, Math.min(def.magazine - this.mags[this.weapon], this.reserve[a]), this.reloadEmpty) });
   }
@@ -5287,7 +5325,7 @@ export class Game {
           p: Math.round(drawn * 100) / 100,
           ...b,
         });
-      } else this.rockets.push(shot);
+      } else this.rockets.push(...this.launch(def, shot));
       this.shotFeel(def, drawn);
       return;
     }
@@ -5487,6 +5525,32 @@ export class Game {
     const th = r.weapon ? this.defs[r.weapon]?.thrown : undefined;
     const tex = th ? th.flying[Math.floor(this.time * 12) % th.flying.length] : '';
     return tex && this.renderer.hasLayer(tex) ? tex : null;
+  }
+
+  /**
+   * EX: the picture an explosive weapon's shot shows now, when it has its own loaded: in flight it turns through its
+   * flying pictures; laid or stuck, its rest pictures (two blink once it is armed, fast once tripped). A guest has no
+   * charge state: a shot that does not move is laid.
+   */
+  private chargePicture(r: Rocket): string | null {
+    return this.chargeLook(r)?.tex ?? null;
+  }
+
+  /** EX: chargePicture, and whether it is a laid one (drawn as a pickup is: standing where it lies, restSize across). */
+  private chargeLook(r: Rocket): { tex: string; laid: boolean; size: number } | null {
+    const cs = r.weapon ? this.defs[r.weapon]?.explosive?.sprite : undefined;
+    if (!cs) return null;
+    // A cluster's bomblet always shows its own (laid) picture.
+    const laid = (r.ex ? isLaid(r) || !!r.ex.bomb : r.vx === 0 && r.vy === 0) && cs.rest.length > 0;
+    const list = laid ? cs.rest : cs.flying;
+    let i = 0;
+    if (!laid) i = Math.floor(this.time * 12) % list.length;
+    else if (list.length > 1) {
+      const hz = r.ex?.trip !== undefined ? 8 : !r.ex || r.ex.arm === undefined || r.ex.arm <= 0 ? 1.5 : 0;
+      i = hz ? Math.floor(this.time * hz * 2) % list.length : 0;
+    }
+    const tex = list[i];
+    return tex && this.renderer.hasLayer(tex) ? { tex, laid, size: laid ? cs.restSize : cs.size } : null;
   }
 
   /** Load a weapon library weapon's pictures (given during play, carried in, or in a saved game) if this game has not yet. */
@@ -5706,6 +5770,8 @@ export class Game {
    * plasma and thrown weapons; the same all its flight (from the way it flies), so its splat matches its ball.
    */
   private shotPaint(r: Rocket): Paint | null {
+    // EX: an explosive weapon's shot explodes as it does (a vortex charge's too, though it flies as plasma).
+    if (r.ex) return null;
     if (!this.paintballOn || !(r.kind === 'arrow' || r.kind === 'quarrel' || r.kind === 'plasma')) return null;
     return PAINTS[Math.floor(Math.abs(Math.atan2(r.vy, r.vx)) * 1000) % 2];
   }
@@ -5926,6 +5992,20 @@ export class Game {
       owner,
     };
     if (boost !== 1) shot.boost = boost;
+    // EX: an explosive weapon of the weapon library: flown, laid and set off by its own block (src/runtime/explosives.ts).
+    const charge = newCharge(def);
+    if (charge) {
+      shot.ex = charge;
+      shot.weapon = def.id;
+      if (kind !== 'rocket') shot.kind = kind;
+      const g = chargeGravity(def);
+      if (g) shot.gravity = g;
+      // Thrown by hand: it leaves a little upwards, as a throw does.
+      if (def.explosive!.thrown) shot.vz += (Math.sin(THROW_LOB) / UNIT) * speed;
+      // A bot has no aim control: its remote charges go off when someone comes near.
+      if (def.explosive!.detonation === 'remote' && this.fighter(owner)?.kind === 'bot') charge.botRemote = true;
+      return shot;
+    }
     if (kind === 'rocket') {
       if (def.base) shot.weapon = def.id;
       return shot;
@@ -5944,6 +6024,122 @@ export class Game {
     }
     return shot;
   }
+
+  /**
+   * EX: every shot of one pull of the trigger, from its first (made by makeShot): a salvo's others fanned out round it
+   * (src/runtime/explosives.ts salvoAims); and when the weapon allows only so many charges out at once, the thrower's
+   * oldest over that are taken away. Any other weapon: the one shot, as before.
+   */
+  private launch(def: WeaponDef, first: Rocket): Rocket[] {
+    const ex = def.explosive;
+    if (!ex) return [first];
+    let out = [first];
+    const n = ex.salvo ?? 1;
+    if (n > 1) {
+      const sp = Math.hypot(first.vx, first.vy, first.vz * UNIT) || 1;
+      const yaw = Math.atan2(first.vy, first.vx);
+      const pitch = Math.atan2(first.vz * UNIT, Math.hypot(first.vx, first.vy));
+      // Every shot of the salvo starts where the first did, along its own line of the fan.
+      out = salvoAims(yaw, pitch, n, ex.spread ?? 0.08, () => this.rand()).map((a) => {
+        const d = this.aim(a.yaw, a.pitch);
+        return { ...first, vx: d.x * sp, vy: d.y * sp, vz: d.z * sp, ex: { ...first.ex } };
+      });
+    }
+    if (ex.most) {
+      const mine = this.rockets.filter((r) => r.ex && !r.ex.bomb && r.owner === first.owner && r.weapon === def.id);
+      const over = new Set(mine.slice(0, Math.max(0, mine.length + out.length - ex.most)));
+      if (over.size) {
+        for (const r of over) this.effects.push({ kind: 'puff', x: r.x, y: r.y, z: r.z * UNIT, age: 0 });
+        // In place: the caller pushes the new shots onto this same list (`this.rockets.push(...this.launch(…))`).
+        for (let i = this.rockets.length - 1; i >= 0; i--) if (over.has(this.rockets[i])) this.rockets.splice(i, 1);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * EX: the remote charges thrown by `slot` go off, one just after another (the aim control with a remote charge in hand;
+   * a guest's press comes to the host as a 'boom' event). How many there were.
+   */
+  private detonate(slot: number): number {
+    if (this.isGuest) {
+      this.net!.event({ k: 'boom' });
+      return 0;
+    }
+    let n = 0;
+    for (const r of this.rockets)
+      if (r.ex && r.owner === slot && r.ex.trip === undefined && !r.ex.bomb && this.defs[r.weapon ?? 'rocket']?.explosive?.detonation === 'remote')
+        r.ex.trip = 0.05 + 0.07 * n++;
+    return n;
+  }
+
+  /** EX: what the explosive shots borrow from the game (src/runtime/explosives.ts): its space, collision and blasts. */
+  private chargeHost(): ChargeHost {
+    if (this.charges) return this.charges;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const game = this;
+    const sounds = { stick: 'arrow_hit', bounce: 'arrow_hit', arm: 'button', trip: 'button' } as const;
+    this.charges = {
+      get space() {
+        return game.space;
+      },
+      unit: UNIT,
+      pointAt: (x, y, z) => this.pointAt(x, y, z),
+      strikes: (r, x, y, z) => {
+        const s = this.shotStrikes(r as Rocket, x, y, z);
+        if (!s) return null;
+        if (s.enemy) return { enemy: s.enemy };
+        if (s.fighter) return { fighter: { slot: s.fighter.slot, x: s.fighter.p.x, y: s.fighter.p.y, z: s.fighter.p.z } };
+        return { barrel: s.barrel };
+      },
+      bodyAt: (st) => {
+        if (st.on === 'enemy') {
+          const e = this.enemies.find((q) => q.id === st.id);
+          return e && e.mode !== 'dead' ? e : null;
+        }
+        const f = this.fighter(st.slot);
+        return f && !f.dead && !f.left ? f.p : null;
+      },
+      floorBelow: (x, y, z) => this.floorBelow(x, y, z),
+      drag: (x, y, z) => (this.hasWater && underWater(this.space, x, y, z) ? WATER_DRAG : 1),
+      trips: (x, y, z, reach, owner) => {
+        const from = z + 0.5;
+        for (const e of this.enemies) {
+          if (e.mode === 'dead' || e.def.temper === 'friendly') continue;
+          if (Math.hypot(e.x - x, e.y - y) - e.def.radius > reach || z < e.z - 2 || z > e.z + e.def.height + 2) continue;
+          if (this.lineClear(x, y, from, e.x, e.y, enemyMiddle(e))) return true;
+        }
+        const by = this.fighter(owner);
+        if (this.fighters.length > 1)
+          for (const f of this.fighters) {
+            if (f.slot === owner || f.dead || f.left || (this.match && by && !this.match.canHurt(by, f))) continue;
+            if (Math.hypot(f.p.x - x, f.p.y - y) - PLAYER_RADIUS > reach || z < f.p.z - 2 || z > f.p.z + PLAYER_HEIGHT + 2) continue;
+            if (this.lineClear(x, y, from, f.p.x, f.p.y, f.p.z + PLAYER_HEIGHT / 2)) return true;
+          }
+        return false;
+      },
+      explode: (r, def, x, y, z, bomb) => {
+        const boost = r.boost ?? 1;
+        const damage = bomb ? bomb.damage : Math.round(def.damage * boost);
+        const radius = bomb ? bomb.radius : (def.projectile?.radius ?? 0);
+        // Your own charges hurt you at half strength (not made stronger by a damage boost), as rockets do.
+        this.blast(x, y, z, damage, radius, { enemies: true, self: (damage / boost) * 0.5, owner: r.owner, how: def.name.toLowerCase() });
+      },
+      pullTowards: (x, y, z, radius, dist) => {
+        for (const e of this.enemies) {
+          if (e.mode === 'dead') continue;
+          const d = Math.hypot(e.x - x, e.y - y);
+          if (d > radius + e.def.radius || d < 0.05 || z < e.z - 4 || z > e.z + e.def.height + 4) continue;
+          if (this.lineClear(x, y, z + 0.5, e.x, e.y, enemyMiddle(e))) this.brain.knock(e, x - e.x, y - e.y, Math.min(dist, d));
+        }
+      },
+      add: (r) => this.chargesBorn.push(r as Rocket),
+      rand: () => this.rand(),
+      sound: (id, x, y, z) => this.playAt(sounds[id], x, y, true, z),
+    };
+    return this.charges;
+  }
+  private charges: ChargeHost | null = null;
 
   /** What a flying shot runs into at (x, y, z): an enemy, a barrel or another player (not the shooter, nor bodies it already went through). */
   private shotStrikes(r: Rocket, x: number, y: number, z: number): { enemy?: Enemy; barrel?: Barrel; fighter?: Fighter } | null {
@@ -5981,6 +6177,12 @@ export class Game {
   private tickRockets(dt: number): void {
     const keep: Rocket[] = [];
     for (const r of this.rockets) {
+      // EX: an explosive weapon's shot (its weapon gone: cleared away).
+      if (r.ex) {
+        const cdef = this.defs[r.weapon ?? 'rocket'];
+        if (cdef && tickCharge(this.chargeHost(), r, cdef, dt)) keep.push(r);
+        continue;
+      }
       r.age += dt;
       const kind = r.kind ?? 'rocket';
       const def = this.defs[r.weapon ?? 'rocket'];
@@ -6059,6 +6261,8 @@ export class Game {
       if (!gone) keep.push(r);
     }
     this.rockets = keep;
+    // EX: a cluster's bomblets, thrown out by blasts in this tick.
+    if (this.chargesBorn.length) this.rockets.push(...this.chargesBorn.splice(0));
   }
 
   /** A grenade bounces off what it hit: the blocked direction turns round, and it loses speed. */
@@ -6573,7 +6777,8 @@ export class Game {
     this.weather.step(dt);
     this.fx.tick(dt);
     for (const r of this.rockets)
-      if (!r.kind || r.kind === 'rocket' || r.kind === 'grenade') this.fx.trail('rocket', r.x, r.y, r.z, dt);
+      if (r.ex && isLaid(r)) continue;
+      else if (!r.kind || r.kind === 'rocket' || r.kind === 'grenade') this.fx.trail('rocket', r.x, r.y, r.z, dt);
       else if (r.kind === 'plasma' && !this.shotPaint(r)) this.fx.trail('plasma', r.x, r.y, r.z, dt);
     for (const f of this.fireballs) this.fx.trail(f.rocket ? 'rocket' : f.bolt ? 'bolt' : 'fire', f.x, f.y, f.z, dt);
   }
@@ -7290,6 +7495,12 @@ export class Game {
         continue;
       }
       const look = SHOT_LOOKS[r.kind ?? 'rocket'];
+      // EX: an explosive weapon's own picture (laid on a floor, it stands on it; stuck or flying, round where it is).
+      const cl = this.chargeLook(r);
+      if (cl) {
+        this.billboard(r.x, r.y, cl.laid ? r.z * UNIT - 0.04 : r.z * UNIT - cl.size / 2, cl.size, cl.tex, 1.4);
+        continue;
+      }
       // What a thrown weapon (weapon library) throws: a shaft (javelins, darts) or turning as it flies (rocks, stars).
       const th = r.weapon ? this.defs[r.weapon]?.thrown : undefined;
       const thTex = this.thrownPicture(r);
@@ -7425,6 +7636,8 @@ export class Game {
   /** The weapon in hand's aiming, when the game has aiming on and this weapon can aim. */
   private weaponAim() {
     if (this.settings.aim.mode === 'off') return null;
+    // EX: a remote charge's aim control sets its charges off; it does not aim.
+    if (this.defs[this.weapon]?.explosive?.detonation === 'remote') return null;
     const wa = weaponSettingsOf(this.settings, this.weapon).aim;
     return wa?.on ? wa : null;
   }
@@ -9287,7 +9500,7 @@ export class Game {
     if (!isMelee(def.id) && !def.quiet) this.noise = true;
     const eye = { x: f.p.x, y: f.p.y, z: f.p.eyeZ };
     if (def.projectile) {
-      this.rockets.push(this.makeShot(def, f.slot, eye, this.aim(yaw, pitch), 1, 1));
+      this.rockets.push(...this.launch(def, this.makeShot(def, f.slot, eye, this.aim(yaw, pitch), 1, 1)));
       return wait;
     }
     // COMBAT: a bot's sword sweeps as the player's does.
@@ -10357,7 +10570,8 @@ export class Game {
         SHOT_KINDS.indexOf(r.kind ?? 'rocket'),
         r2(r.vx),
         r2(r.vy),
-        ...(r.weapon && this.defs[r.weapon]?.thrown ? [ALL_WEAPON_IDS.indexOf(r.weapon)] : []),
+        // (EX: an explosive weapon with its own pictures too, so a guest draws them.)
+        ...(r.weapon && (this.defs[r.weapon]?.thrown || this.defs[r.weapon]?.explosive?.sprite) ? [ALL_WEAPON_IDS.indexOf(r.weapon)] : []),
       ]),
       b: this.fireballs.map((b) => [r2(b.x), r2(b.y), r2(b.z), b.rocket ? 1 : b.bolt ? 2 : 0]),
       fx,
@@ -10570,11 +10784,15 @@ export class Game {
           const boost =
             Number.isFinite(ev.b) && this.guestHas(t, 'damage') ? Math.min(Math.max(1, ev.b!), Math.max(1, this.settings.powerups.damage.amount)) : 1;
           // From where the host believes its eyes are, the way it aimed, at the weapon's own speed.
-          this.rockets.push(
-            this.makeShot(def, f.slot, { x: t.x, y: t.y, z: t.z + EYE_HEIGHT }, { x: ev.vx / sp, y: ev.vy / sp, z: ev.vz / sp }, ev.p ?? 1, boost),
-          );
+          const first = this.makeShot(def, f.slot, { x: t.x, y: t.y, z: t.z + EYE_HEIGHT }, { x: ev.vx / sp, y: ev.vy / sp, z: ev.vz / sp }, ev.p ?? 1, boost);
+          // EX: a salvo is fanned out here, from the guest's one shot (and its oldest charges over the most taken away).
+          this.rockets.push(...this.launch(def, first));
         }
         this.noise = true;
+        return;
+      case 'boom':
+        // EX: a guest sets off its remote charges (the host flies them).
+        if (f) this.detonate(f.slot);
         return;
       case 'use':
         if (!f) return;
@@ -11398,6 +11616,7 @@ export class Game {
       switches: this.switches.map((s) => ({ id: s.id, on: s.on })),
       lifts: this.lifts.map((l) => ({ floor: l.floor, x: l.cells[0]?.x, y: l.cells[0]?.y, pos: l.pos, target: l.target, wait: l.wait, held: l.held })),
       barrels: this.barrels.map((b) => ({ id: b.id, gone: b.gone, health: b.health, fuse: b.fuse })),
+      ...(this.laidCharges().length ? { charges: this.laidCharges() } : {}),
       torch: { on: this.torch.on, battery: this.torch.battery },
       air: this.air,
       stations: this.wallItems.filter((w) => w.kind === 'medic').map((w) => ({ id: w.id, charge: w.charge ?? 0 })),
@@ -11410,6 +11629,28 @@ export class Game {
       ...(this.checkpoint ? { checkpoint: this.checkpoint } : {}),
       ...(this.objectivesDone ? { objectives: this.objectivesDone() } : {}),
     };
+  }
+
+  /** EX: the charges laid on a floor or stuck to a wall now, as a save keeps them (not tripped, pulling or bomblets). */
+  private laidCharges(): NonNullable<QuickSave['charges']> {
+    const out: NonNullable<QuickSave['charges']> = [];
+    for (const r of this.rockets) {
+      const ex = r.ex;
+      if (!ex || !r.weapon || ex.bomb || ex.trip !== undefined || ex.pull !== undefined) continue;
+      if (!ex.rest && ex.stuck?.on !== 'surface') continue;
+      out.push({
+        w: r.weapon,
+        x: r.x,
+        y: r.y,
+        z: r.z,
+        owner: r.owner,
+        rest: !!ex.rest,
+        ...(ex.arm !== undefined ? { arm: Math.max(0, ex.arm) } : {}),
+        ...(ex.fuse !== undefined ? { fuse: ex.fuse } : {}),
+        ...(r.boost ? { boost: r.boost } : {}),
+      });
+    }
+    return out;
   }
 
   /**
@@ -11502,6 +11743,16 @@ export class Game {
       const lift = liftOf[i];
       if (lift) Object.assign(lift, { pos: l.pos, target: l.target, wait: l.wait, held: l.held });
     });
+    // EX: charges laid or stuck to a wall when the game was kept lie there again (the restart cleared every shot).
+    for (const c of save.charges ?? []) {
+      const def = this.defs[c.w];
+      if (!def?.explosive) continue;
+      const ex: ChargeState = c.rest ? { rest: true } : { stuck: { on: 'surface' } };
+      if (c.arm !== undefined) ex.arm = c.arm;
+      if (c.fuse !== undefined) ex.fuse = c.fuse;
+      const kind = def.projectile?.kind;
+      this.rockets.push({ x: c.x, y: c.y, z: c.z, vx: 0, vy: 0, vz: 0, age: 0, flown: 0, owner: c.owner, weapon: c.w, ex, ...(kind ? { kind } : {}), ...(c.boost ? { boost: c.boost } : {}) });
+    }
     for (const s of save.barrels) {
       const b = this.barrels.find((q) => q.id === s.id);
       if (!b) continue;
@@ -12423,6 +12674,20 @@ export class Game {
         z: r.z,
         ...(r.weapon ? { weapon: r.weapon } : {}),
         ...(this.thrownPicture(r) ? { picture: this.thrownPicture(r)! } : {}),
+        ...(this.chargePicture(r) ? { picture: this.chargePicture(r)! } : {}),
+        ...(r.ex
+          ? {
+              charge: {
+                rest: !!r.ex.rest,
+                stuck: r.ex.stuck?.on ?? null,
+                armed: r.ex.arm === undefined || r.ex.arm <= 0,
+                tripped: r.ex.trip !== undefined,
+                bomblet: !!r.ex.bomb,
+                pulling: r.ex.pull !== undefined,
+                fuse: r.ex.fuse ?? null,
+              },
+            }
+          : {}),
       })),
       lastShotNote: this.lastShotNote,
       stations: this.wallItems

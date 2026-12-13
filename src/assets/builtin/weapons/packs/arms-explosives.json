@@ -1,0 +1,898 @@
+{
+ "pack": "arms-explosives",
+ "weapons": {
+  "dynamite": {
+   "name": "Dynamite",
+   "base": "grenade",
+   "group": "Explosives",
+   "packs": [
+    "industrial",
+    "survival",
+    "postapoc"
+   ],
+   "tags": [
+    "dynamite",
+    "fuse",
+    "thrown",
+    "timed",
+    "mining",
+    "frontier"
+   ],
+   "stats": {
+    "damage": 120,
+    "shotsPerSecond": 1.0,
+    "magazine": 1,
+    "reload": 0.6,
+    "range": 30
+   },
+   "frames": {
+    "idle": {
+     "file": "dynamite_idle.png",
+     "x": 314,
+     "y": 290,
+     "w": 308,
+     "h": 110,
+     "muzzle": [
+      333,
+      322
+     ]
+    },
+    "draw1": {
+     "file": "dynamite_draw1.png",
+     "x": 471,
+     "y": 42,
+     "w": 169,
+     "h": 358,
+     "muzzle": [
+      527,
+      65
+     ]
+    },
+    "draw2": {
+     "file": "dynamite_draw2.png",
+     "x": 563,
+     "y": 60,
+     "w": 77,
+     "h": 340,
+     "muzzle": [
+      688,
+      -50
+     ]
+    },
+    "fire1": {
+     "file": "dynamite_fire1.png",
+     "x": 282,
+     "y": 232,
+     "w": 225,
+     "h": 168,
+     "muzzle": [
+      269,
+      240
+     ]
+    },
+    "aim": {
+     "file": "dynamite_aim.png",
+     "x": 302,
+     "y": 170,
+     "w": 338,
+     "h": 230,
+     "muzzle": [
+      320,
+      201
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "aimfire": {
+     "file": "dynamite_aimfire.png",
+     "x": 253,
+     "y": 223,
+     "w": 222,
+     "h": 177,
+     "muzzle": [
+      245,
+      232
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    }
+   },
+   "pickup": "dynamite",
+   "sound": {
+    "preset": "throw",
+    "pitch": 0.85
+   },
+   "notes": "A lit bundle of three sticks, thrown by hand. It bounces and rolls, and goes off when the fuse burns down, whatever it hits.",
+   "anim": [
+    [
+     "fire1",
+     0.2
+    ],
+    [
+     "draw2",
+     0.1
+    ],
+    [
+     "draw1",
+     0.1
+    ]
+   ],
+   "explosive": {
+    "detonation": "fuse",
+    "fuse": 2.6,
+    "bounce": 0.35,
+    "gravity": 0.8,
+    "speed": 10,
+    "radius": 2.6,
+    "thrown": true,
+    "sprite": {
+     "flying": [
+      "dynamite_flying0.png",
+      "dynamite_flying1.png"
+     ],
+     "size": 0.756
+    }
+   }
+  },
+  "proximity_mine": {
+   "name": "Proximity mine",
+   "base": "grenade",
+   "group": "Explosives",
+   "packs": [
+    "military",
+    "industrial"
+   ],
+   "tags": [
+    "mine",
+    "proximity",
+    "laid",
+    "trap",
+    "sensor"
+   ],
+   "stats": {
+    "damage": 140,
+    "shotsPerSecond": 1.25,
+    "magazine": 1,
+    "reload": 0.5,
+    "range": 12
+   },
+   "frames": {
+    "idle": {
+     "file": "proximity_mine_idle.png",
+     "x": 252,
+     "y": 232,
+     "w": 305,
+     "h": 168,
+     "muzzle": [
+      305,
+      240
+     ]
+    },
+    "draw1": {
+     "file": "proximity_mine_draw1.png",
+     "x": 286,
+     "y": 279,
+     "w": 289,
+     "h": 121,
+     "muzzle": [
+      355,
+      290
+     ]
+    },
+    "fire1": {
+     "file": "proximity_mine_fire1.png",
+     "x": 282,
+     "y": 232,
+     "w": 225,
+     "h": 168,
+     "muzzle": [
+      338,
+      264
+     ]
+    }
+   },
+   "pickup": "proximity_mine",
+   "sound": {
+    "preset": "throw",
+    "pitch": 1.0
+   },
+   "notes": "Tossed down, it settles on the floor and arms after a moment (its light blinks); an enemy or another player coming near sets it off. Five out at most.",
+   "anim": [
+    [
+     "fire1",
+     0.2
+    ],
+    [
+     "draw1",
+     0.14
+    ]
+   ],
+   "explosive": {
+    "detonation": "proximity",
+    "sticks": "floor",
+    "speed": 6,
+    "gravity": 1,
+    "bounce": 0.25,
+    "radius": 2.4,
+    "trigger": 1.4,
+    "arm": 1.2,
+    "delay": 0.3,
+    "most": 5,
+    "thrown": true,
+    "sprite": {
+     "flying": "proximity_mine_flying.png",
+     "rest": [
+      "proximity_mine_rest0.png",
+      "proximity_mine_rest1.png"
+     ],
+     "size": 0.54
+    }
+   }
+  },
+  "demolition_charge": {
+   "name": "Demolition charge",
+   "base": "grenade",
+   "group": "Explosives",
+   "packs": [
+    "military",
+    "industrial",
+    "urban"
+   ],
+   "tags": [
+    "charge",
+    "remote",
+    "sticky",
+    "demolition",
+    "detonator"
+   ],
+   "stats": {
+    "damage": 170,
+    "shotsPerSecond": 1.4,
+    "magazine": 1,
+    "reload": 0.5,
+    "range": 14
+   },
+   "frames": {
+    "idle": {
+     "file": "demolition_charge_idle.png",
+     "x": 281,
+     "y": 197,
+     "w": 272,
+     "h": 203,
+     "muzzle": [
+      301,
+      243
+     ]
+    },
+    "draw1": {
+     "file": "demolition_charge_draw1.png",
+     "x": 335,
+     "y": 243,
+     "w": 236,
+     "h": 157,
+     "muzzle": [
+      350,
+      293
+     ]
+    },
+    "fire1": {
+     "file": "demolition_charge_fire1.png",
+     "x": 282,
+     "y": 232,
+     "w": 225,
+     "h": 168,
+     "muzzle": [
+      340,
+      263
+     ]
+    }
+   },
+   "pickup": "demolition_charge",
+   "sound": {
+    "preset": "throw",
+    "pitch": 0.75
+   },
+   "notes": "Sticks to walls, floors, ceilings and enemies. Press aim with it in hand to set off every charge you have out. Four out at most.",
+   "anim": [
+    [
+     "fire1",
+     0.2
+    ],
+    [
+     "draw1",
+     0.14
+    ]
+   ],
+   "explosive": {
+    "detonation": "remote",
+    "sticks": "any",
+    "speed": 8,
+    "gravity": 1,
+    "radius": 3.0,
+    "most": 4,
+    "thrown": true,
+    "sprite": {
+     "flying": "demolition_charge_flying.png",
+     "rest": [
+      "demolition_charge_rest0.png",
+      "demolition_charge_rest1.png"
+     ],
+     "size": 0.54
+    }
+   }
+  },
+  "vortex_charge": {
+   "name": "Vortex charge",
+   "base": "plasma",
+   "group": "Explosives",
+   "packs": [
+    "scifi"
+   ],
+   "tags": [
+    "vortex",
+    "gravity",
+    "implosion",
+    "thrown",
+    "sci-fi",
+    "energy"
+   ],
+   "stats": {
+    "damage": 110,
+    "shotsPerSecond": 0.9,
+    "magazine": 15,
+    "reload": 0.7,
+    "range": 20
+   },
+   "frames": {
+    "idle": {
+     "file": "vortex_charge_idle.png",
+     "x": 452,
+     "y": 327,
+     "w": 188,
+     "h": 73,
+     "muzzle": [
+      560,
+      386
+     ]
+    },
+    "draw1": {
+     "file": "vortex_charge_draw1.png",
+     "x": 493,
+     "y": 196,
+     "w": 147,
+     "h": 204,
+     "muzzle": [
+      563,
+      303
+     ]
+    },
+    "draw2": {
+     "file": "vortex_charge_draw2.png",
+     "x": 534,
+     "y": 154,
+     "w": 106,
+     "h": 246,
+     "muzzle": [
+      622,
+      260
+     ]
+    },
+    "fire1": {
+     "file": "vortex_charge_fire1.png",
+     "x": 282,
+     "y": 232,
+     "w": 225,
+     "h": 168,
+     "muzzle": [
+      375,
+      306
+     ]
+    },
+    "aim": {
+     "file": "vortex_charge_aim.png",
+     "x": 232,
+     "y": 141,
+     "w": 331,
+     "h": 259,
+     "muzzle": [
+      320,
+      201
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "aimfire": {
+     "file": "vortex_charge_aimfire.png",
+     "x": 253,
+     "y": 223,
+     "w": 222,
+     "h": 177,
+     "muzzle": [
+      341,
+      293
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    }
+   },
+   "pickup": "vortex_charge",
+   "sound": {
+    "preset": "implosion",
+    "pitch": 1.2
+   },
+   "notes": "An energy orb that settles where it lands, pulls everything round it in, then bursts. Uses 15 energy cells a throw.",
+   "anim": [
+    [
+     "fire1",
+     0.2
+    ],
+    [
+     "draw2",
+     0.1
+    ],
+    [
+     "draw1",
+     0.1
+    ]
+   ],
+   "explosive": {
+    "detonation": "fuse",
+    "fuse": 1.6,
+    "sticks": "floor",
+    "speed": 9,
+    "gravity": 0.7,
+    "bounce": 0.3,
+    "radius": 2.6,
+    "pull": {
+     "seconds": 0.8,
+     "strength": 5
+    },
+    "cost": 15,
+    "thrown": true,
+    "sprite": {
+     "flying": [
+      "vortex_charge_flying0.png",
+      "vortex_charge_flying1.png"
+     ],
+     "rest": [
+      "vortex_charge_rest0.png",
+      "vortex_charge_rest1.png"
+     ],
+     "size": 0.396
+    }
+   }
+  },
+  "limpet_launcher": {
+   "name": "Limpet launcher",
+   "base": "grenade",
+   "group": "Explosives",
+   "packs": [
+    "military",
+    "boomer",
+    "classic"
+   ],
+   "tags": [
+    "launcher",
+    "sticky",
+    "limpet",
+    "magnetic",
+    "timed"
+   ],
+   "stats": {
+    "damage": 85,
+    "shotsPerSecond": 1.25,
+    "magazine": 5,
+    "reload": 2.4,
+    "range": 40
+   },
+   "frames": {
+    "idle": {
+     "file": "limpet_launcher_idle.png",
+     "x": 267,
+     "y": 186,
+     "w": 373,
+     "h": 214,
+     "muzzle": [
+      294,
+      221
+     ]
+    },
+    "fire1": {
+     "file": "limpet_launcher_fire1.png",
+     "x": 260,
+     "y": 170,
+     "w": 380,
+     "h": 230,
+     "muzzle": [
+      295,
+      206
+     ]
+    },
+    "fire2": {
+     "file": "limpet_launcher_fire2.png",
+     "x": 266,
+     "y": 141,
+     "w": 374,
+     "h": 259,
+     "muzzle": [
+      295,
+      179
+     ]
+    },
+    "aim": {
+     "file": "limpet_launcher_aim.png",
+     "x": 155,
+     "y": 198,
+     "w": 330,
+     "h": 202,
+     "muzzle": [
+      320,
+      244
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "aimfire": {
+     "file": "limpet_launcher_aimfire.png",
+     "x": 136,
+     "y": 177,
+     "w": 368,
+     "h": 223,
+     "muzzle": [
+      320,
+      226
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "reload1": {
+     "file": "limpet_launcher_reload1.png",
+     "x": 66,
+     "y": 131,
+     "w": 574,
+     "h": 269,
+     "muzzle": [
+      271,
+      167
+     ]
+    },
+    "reload2": {
+     "file": "limpet_launcher_reload2.png",
+     "x": 114,
+     "y": 131,
+     "w": 526,
+     "h": 269,
+     "muzzle": [
+      271,
+      167
+     ]
+    },
+    "reload3": {
+     "file": "limpet_launcher_reload3.png",
+     "x": 189,
+     "y": 159,
+     "w": 451,
+     "h": 241,
+     "muzzle": [
+      275,
+      195
+     ]
+    }
+   },
+   "pickup": "limpet_launcher",
+   "sound": {
+    "preset": "grenade",
+    "pitch": 1.15
+   },
+   "notes": "Fires magnetic limpets that stick to whatever they hit (an enemy too, and go with it) and go off a moment later.",
+   "explosive": {
+    "detonation": "fuse",
+    "fuse": 1.5,
+    "sticks": "any",
+    "speed": 15,
+    "gravity": 0.6,
+    "radius": 2.0,
+    "sprite": {
+     "flying": "limpet_launcher_flying.png",
+     "rest": [
+      "limpet_launcher_rest0.png",
+      "limpet_launcher_rest1.png"
+     ],
+     "size": 0.36
+    }
+   }
+  },
+  "swarm_launcher": {
+   "name": "Swarm launcher",
+   "base": "rocket",
+   "group": "Explosives",
+   "packs": [
+    "classic",
+    "boomer",
+    "military"
+   ],
+   "tags": [
+    "launcher",
+    "rockets",
+    "salvo",
+    "swarm",
+    "pod"
+   ],
+   "stats": {
+    "damage": 26,
+    "shotsPerSecond": 0.8,
+    "magazine": 3,
+    "reload": 2.8,
+    "range": 55
+   },
+   "frames": {
+    "idle": {
+     "file": "swarm_launcher_idle.png",
+     "x": 293,
+     "y": 202,
+     "w": 347,
+     "h": 198,
+     "muzzle": [
+      339,
+      233
+     ]
+    },
+    "fire1": {
+     "file": "swarm_launcher_fire1.png",
+     "x": 293,
+     "y": 213,
+     "w": 347,
+     "h": 187,
+     "muzzle": [
+      344,
+      253
+     ]
+    },
+    "fire2": {
+     "file": "swarm_launcher_fire2.png",
+     "x": 293,
+     "y": 210,
+     "w": 347,
+     "h": 190,
+     "muzzle": [
+      341,
+      243
+     ]
+    },
+    "aim": {
+     "file": "swarm_launcher_aim.png",
+     "x": 290,
+     "y": 170,
+     "w": 350,
+     "h": 230,
+     "muzzle": [
+      385,
+      271
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "aimfire": {
+     "file": "swarm_launcher_aimfire.png",
+     "x": 280,
+     "y": 110,
+     "w": 360,
+     "h": 290,
+     "muzzle": [
+      389,
+      253
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "reload1": {
+     "file": "swarm_launcher_reload1.png",
+     "x": 0,
+     "y": 119,
+     "w": 640,
+     "h": 281,
+     "muzzle": [
+      178,
+      221
+     ]
+    },
+    "reload2": {
+     "file": "swarm_launcher_reload2.png",
+     "x": 0,
+     "y": 127,
+     "w": 640,
+     "h": 273,
+     "muzzle": [
+      178,
+      221
+     ]
+    },
+    "reload3": {
+     "file": "swarm_launcher_reload3.png",
+     "x": 257,
+     "y": 185,
+     "w": 342,
+     "h": 215,
+     "muzzle": [
+      289,
+      211
+     ]
+    }
+   },
+   "pickup": "swarm_launcher",
+   "sound": {
+    "preset": "missile",
+    "pitch": 1.25
+   },
+   "notes": "Each pull of the trigger fires a fan of five small rockets for one round: weaker blasts that cover a crowd.",
+   "explosive": {
+    "detonation": "impact",
+    "salvo": 5,
+    "spread": 0.085,
+    "speed": 16,
+    "radius": 1.3
+   }
+  },
+  "cluster_launcher": {
+   "name": "Cluster launcher",
+   "base": "grenade",
+   "group": "Explosives",
+   "packs": [
+    "military",
+    "boomer"
+   ],
+   "tags": [
+    "launcher",
+    "cluster",
+    "bomblets",
+    "mortar",
+    "area"
+   ],
+   "stats": {
+    "damage": 60,
+    "shotsPerSecond": 0.75,
+    "magazine": 3,
+    "reload": 2.6,
+    "range": 45
+   },
+   "frames": {
+    "idle": {
+     "file": "cluster_launcher_idle.png",
+     "x": 291,
+     "y": 202,
+     "w": 335,
+     "h": 198,
+     "muzzle": [
+      341,
+      235
+     ]
+    },
+    "fire1": {
+     "file": "cluster_launcher_fire1.png",
+     "x": 292,
+     "y": 199,
+     "w": 348,
+     "h": 201,
+     "muzzle": [
+      346,
+      254
+     ]
+    },
+    "fire2": {
+     "file": "cluster_launcher_fire2.png",
+     "x": 292,
+     "y": 210,
+     "w": 348,
+     "h": 190,
+     "muzzle": [
+      343,
+      245
+     ]
+    },
+    "aim": {
+     "file": "cluster_launcher_aim.png",
+     "x": 290,
+     "y": 170,
+     "w": 350,
+     "h": 230,
+     "muzzle": [
+      391,
+      275
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "aimfire": {
+     "file": "cluster_launcher_aimfire.png",
+     "x": 280,
+     "y": 110,
+     "w": 360,
+     "h": 290,
+     "muzzle": [
+      395,
+      257
+     ],
+     "aim": [
+      320,
+      200
+     ]
+    },
+    "reload1": {
+     "file": "cluster_launcher_reload1.png",
+     "x": 0,
+     "y": 120,
+     "w": 636,
+     "h": 280,
+     "muzzle": [
+      191,
+      228
+     ]
+    },
+    "reload2": {
+     "file": "cluster_launcher_reload2.png",
+     "x": 0,
+     "y": 128,
+     "w": 636,
+     "h": 272,
+     "muzzle": [
+      191,
+      228
+     ]
+    },
+    "reload3": {
+     "file": "cluster_launcher_reload3.png",
+     "x": 255,
+     "y": 179,
+     "w": 308,
+     "h": 221,
+     "muzzle": [
+      293,
+      216
+     ]
+    }
+   },
+   "pickup": "cluster_launcher",
+   "sound": {
+    "preset": "mortar",
+    "pitch": 1.0
+   },
+   "notes": "Lobs a shell that bursts on the first thing it touches and scatters six bomblets that bounce about and go off within a second.",
+   "explosive": {
+    "detonation": "impact",
+    "gravity": 0.9,
+    "speed": 13,
+    "radius": 2.0,
+    "cluster": {
+     "count": 6,
+     "share": 0.5,
+     "radius": 1.4
+    },
+    "sprite": {
+     "flying": "cluster_launcher_flying.png",
+     "rest": [
+      "cluster_launcher_rest0.png"
+     ],
+     "size": 0.54
+    }
+   }
+  }
+ }
+}

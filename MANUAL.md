@@ -60,6 +60,7 @@ All the pictures were taken from the app itself, with a small demo project calle
 - **Weapons sound fuller:** layered shots, explosions sized to their blast, and reload sounds that fit each weapon's reload.
 - **Safer recovery after a crash:** recovered changes are saved at once and never offered again, nothing is thrown away until Version History holds it, and unsaved work left behind can be found from the home screen. See [Version History, backups and recovery](#version-history-backups-and-recovery).
 - **Switches easier to find in generated maps:** on Simple, Standard and Layered maps a shortcut's switch sits right beside the door it opens. See [Generating a whole map](#generating-a-whole-map).
+- **Seven new explosives:** dynamite, a proximity mine, a remote demolition charge, a limpet launcher, a swarm launcher, a cluster launcher and a sci-fi vortex charge, each going off its own way. See [Explosives](#explosives).
 
 ---
 
@@ -580,6 +581,25 @@ An enemy can have its own health, damage and speed, wait in ambush, appear only 
 - **Sniper rifles and high-powered rifles** (marksman, lever-action, battle and anti-materiel rifles) **go through** enemies: a bullet that hits one goes on into the next one behind it, doing a little less to each (a sniper rifle goes through two more at 70 % each time). It never hits the same enemy twice, a boss stops it, and walls, floors and ceilings stop it unless you set it to go through them. Other guns stop at the first enemy.
 - **Melee weapons** keep swinging while you **hold fire**, each at its own pace; let go and the swing under way finishes, then it stops. Each kind swings its own way: **knives** make quick slashes at what they are aimed at, **swords** sweep across everything in reach in front (several enemies, each hit once), **axes** chop slowly and hard and often make the enemy flinch, **clubs and hammers** knock enemies back and make them stagger, **spears** thrust straight ahead and reach further, **fists** push back, and **chainsaws** cut on and on. A swing only does damage when it really reaches an enemy, and a swing still in the air when you change weapon does nothing.
 - **Game settings → Weapons → Shots…** (guns) changes the pellets in each shot, how far they spread (a tight or a wide pattern), whether damage falls off with distance and how, and how many enemies a bullet goes through (with the damage it keeps each time, and how much wall it can go through). **Swing…** (melee weapons) changes the style, how wide the swing is, the most enemies it hits, knockback and stagger. Only what you change is saved; **As it comes** puts it back. Weapon Studio weapons keep these in their design (a firearm's **Goes through**).
+
+### Explosives
+
+The weapon library's **Explosives** group (Weapons tab → Weapon library, or search "explosive") has seven explosive weapons, each going off its own way:
+
+| Weapon | How it works | Ammunition |
+| --- | --- | --- |
+| **Dynamite** | Thrown by hand. It bounces and rolls and goes off when its fuse burns down (2.6 s), whatever it hits. | grenades |
+| **Proximity mine** | Tossed down, it settles on the floor and arms after a moment (its light starts blinking). An enemy, or another player, coming near sets it off. Five out at most: a sixth takes the oldest away. Your own mines never go off for you. | grenades |
+| **Demolition charge** | Sticks to walls, floors, ceilings and enemies. Press **aim** (right mouse button, the phone's aim button or a controller's left trigger) with it in hand to set off every charge you have out. Four out at most. It does not aim. | grenades |
+| **Limpet launcher** | Fires magnetic limpets that stick to whatever they hit (an enemy too, and go with it) and go off 1.5 s later. | grenades |
+| **Swarm launcher** | Each pull of the trigger fires a fan of five small rockets for one round: weaker blasts that cover a crowd. | rockets |
+| **Cluster launcher** | Lobs a shell that bursts on the first thing it touches and scatters six bomblets, which bounce about and go off within a second. | grenades |
+| **Vortex charge** | A sci-fi energy orb: it settles where it lands, pulls everything round it in, then bursts. Uses 15 energy cells a throw. | energy cells |
+
+- Every explosive stops at walls, floors and ceilings (never through a storey's floor), and no blast reaches through one. Your own blasts hurt you at half strength, as the rocket launcher's do.
+- Their damage, shots a second, magazine, reload and range are in **Game settings → Weapons**, like every weapon's.
+- A mine you laid and a charge stuck to a wall are still there after a quick save is loaded or you go back to a checkpoint; anything still in the air is not.
+- Generated maps hand them out by theme: dynamite on frontier, survival and wasteland maps; mines, demolition charges, limpets, swarm and cluster launchers on military and industrial maps; limpets and the swarm launcher in hell; the vortex charge on sci-fi maps. As before, a map gets at most one kind of explosive, never early on the way, and Fantasy, Ancient and Prehistoric worlds get none.
 
 ### The Weapon Studio
 

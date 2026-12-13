@@ -423,7 +423,13 @@ describe('Weapon Studio: infinite ammunition and rounds a shot in the game', () 
     g.simulate({}, 0.5);
     expect(peek.mags[d.id]).toBe(full - 1);
     const defs = (g as unknown as { defs: Record<string, WeaponDef> }).defs;
-    for (const id of ALL_WEAPON_IDS.filter((x) => !x.startsWith('ws_'))) expect([defs[id].infinite, defs[id].ammoPerShot], id).toEqual([undefined, undefined]);
+    // EX (2026-12-12): the new vortex charge takes 15 energy cells a throw on purpose (its explosive block's cost, the
+    // only weapon with one); every other weapon of the game and the library still uses one round a shot, as before.
+    const costly = ALL_WEAPON_IDS.filter((x) => !x.startsWith('ws_') && defs[x].explosive?.cost);
+    expect(costly).toEqual(['vortex_charge']);
+    expect(defs['vortex_charge' as WeaponId].ammoPerShot).toBe(15);
+    for (const id of ALL_WEAPON_IDS.filter((x) => !x.startsWith('ws_') && !costly.includes(x)))
+      expect([defs[id].infinite, defs[id].ammoPerShot], id).toEqual([undefined, undefined]);
   });
 });
 

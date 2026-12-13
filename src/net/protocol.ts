@@ -86,6 +86,8 @@ export type NetEvent =
   | { k: 'hit'; what: 'enemy' | 'barrel' | 'fighter'; id: string; a: number; how: string; w: string; s: number }
   /** A flying shot (rocket, grenade, plasma, arrow, bolt). `p`: how far a bow was drawn; `b`: the shooter's damage boost. */
   | { k: 'rocket'; x: number; y: number; z: number; vx: number; vy: number; vz: number; w?: WeaponId; p?: number; b?: number }
+  /** EX: set off my remote charges (the host flies them, so it sets them off). */
+  | { k: 'boom' }
   | { k: 'use'; x: number; y: number; z: number; yaw: number }
   | { k: 'take'; id: string }
   | { k: 'died'; by: number; how: string }
@@ -198,7 +200,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
 /** The events a guest may send the host. */
-export const GUEST_EVENTS: ReadonlySet<string> = new Set(['hit', 'rocket', 'use', 'take', 'died', 'exit', 'noise', 'story', 'heal', 'help', 'cp']);
+export const GUEST_EVENTS: ReadonlySet<string> = new Set(['hit', 'rocket', 'boom', 'use', 'take', 'died', 'exit', 'noise', 'story', 'heal', 'help', 'cp']);
 /** The events only the host may send. */
 export const HOST_EVENTS: ReadonlySet<string> = new Set([
   'hurt',
@@ -257,6 +259,8 @@ export function guestEvent(raw: unknown): NetEvent | null {
         ...(b !== undefined ? { b: clamp(b, 0, 100) } : {}),
       };
     }
+    case 'boom':
+      return { k: 'boom' };
     case 'use':
       if (!num(e.x) || !num(e.y) || !num(e.z) || !num(e.yaw)) return null;
       return { k: 'use', x: e.x, y: e.y, z: e.z, yaw: e.yaw };

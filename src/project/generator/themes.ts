@@ -139,7 +139,8 @@ export const THEMES: readonly ThemeProfile[] = [
     settings: ['town', 'mixed', 'indoor'],
     creatures: { groups: ['undead'], classic: ['zombie', 'bloater', 'hound'], extra: ['feral_dog', 'plague_rat', 'mutant_rat'], boss: ['undead_brute', 'boss_mutant_titan'], not: ['undead_knight', 'undead_paladin', 'undead_lich', 'undead_ghost_knight', 'undead_rustbound_knight', 'undead_skeleton', 'undead_skeleton_archer', 'undead_skeleton_brute', 'undead_skeleton_mage', 'undead_skeleton_warrior', 'undead_shroud', 'undead_warden', 'undead_executioner', 'undead_ghost', 'undead_wraith'] },
     // WPV (owner: "especially machine guns"): a light machine gun, military gear left behind in the outbreak.
-    weapons: { classic: ['knife', 'axe', 'pistol', 'shotgun', 'double', 'rifle', 'smg'], kinds: ['firearm', 'shotgun', 'melee'], extra: ['lmg'] },
+    // EX: survivors' explosive: dynamite from a hardware store or a quarry.
+    weapons: { classic: ['knife', 'axe', 'pistol', 'shotgun', 'double', 'rifle', 'smg'], kinds: ['firearm', 'shotgun', 'melee'], extra: ['lmg', 'dynamite'] },
     light: { base: 55, tint: '#f0e6d0', ambient: 10 },
     env: { skies: ['cloudy', 'dusk', 'night'], fog: '#2a2a28', fogDensity: 35, weather: ['none', 'wind', 'dust', 'storm'], rain: 0.3 },
     hazards: ['acid'], water: ['murky', 'sewer'],
@@ -181,7 +182,8 @@ export const THEMES: readonly ThemeProfile[] = [
     },
     settings: ['indoor', 'caves', 'mixed'],
     creatures: { groups: ['aliens', 'robots', 'mutants'], classic: ['alien', 'skitter'], boss: ['boss_alien_queen', 'boss_reactor', 'alien_colossus'], lead: ['aliens'] },
-    weapons: { classic: ['knife', 'plasma'], kinds: ['energy'], ammo: ['cells'], start: ['knife', 'energy_pistol'] },
+    // EX: the station's explosive runs on energy cells too: the vortex charge.
+    weapons: { classic: ['knife', 'plasma'], kinds: ['energy'], extra: ['vortex_charge'], ammo: ['cells'], start: ['knife', 'energy_pistol'] },
     light: { base: 60, fx: 'pulse', tint: '#d8ecff', ambient: 10 },
     env: { skies: ['night', 'dusk'], fog: '#081018', fogDensity: 30, weather: ['none', 'spores'], rain: 0 },
     hazards: ['acid', 'slime'], water: ['clear', 'murky'],
@@ -296,7 +298,8 @@ export const THEMES: readonly ThemeProfile[] = [
     settings: ['town', 'wilderness', 'ruins'],
     creatures: { groups: ['humans', 'mutants', 'robots'], classic: ['soldier', 'hound', 'bloater'], extra: ['rabid_wolf', 'feral_dog', 'razorback'], boss: ['mutant_brute', 'robot_miner', 'boss_mutant_titan'], not: ['ppl_corp_security', 'ppl_police_hostile'] },
     // WPV (owner: "especially machine guns"): scavenged military machine guns.
-    weapons: { classic: ['knife', 'axe', 'pistol', 'shotgun', 'double', 'rifle', 'crudebow'], kinds: ['firearm', 'shotgun', 'melee', 'thrown'], extra: ['lmg', 'hmg'] },
+    // EX: a wasteland's explosive: scavenged dynamite.
+    weapons: { classic: ['knife', 'axe', 'pistol', 'shotgun', 'double', 'rifle', 'crudebow'], kinds: ['firearm', 'shotgun', 'melee', 'thrown'], extra: ['lmg', 'hmg', 'dynamite'] },
     // ERA: a wasteland's ammunition is scarce (less of it on the floor; never less than the map check's minimum).
     scarceAmmo: 0.8,
     light: { base: 60, tint: '#f8e0b8', ambient: 14 },
@@ -344,7 +347,8 @@ export const THEMES: readonly ThemeProfile[] = [
     weapons: {
       classic: ['knife', 'axe', 'magnum', 'double', 'shotgun'],
       kinds: [],
-      extra: ['bowie_knife', 'throwing_axe', 'antique_revolver', 'heavy_revolver', 'lever_rifle', 'lever_shotgun', 'hammer_double', 'gatling'],
+      // EX: a frontier's explosive is a stick of dynamite (a mine's, a railroad's).
+      extra: ['bowie_knife', 'throwing_axe', 'antique_revolver', 'heavy_revolver', 'lever_rifle', 'lever_shotgun', 'hammer_double', 'gatling', 'dynamite'],
       start: ['bowie_knife', 'antique_revolver'],
     },
     light: { base: 70, fx: 'fire', tint: '#ffe4b0', ambient: 18 },
@@ -367,7 +371,8 @@ export const THEMES: readonly ThemeProfile[] = [
     },
     settings: ['indoor', 'caves', 'arena', 'fortress'],
     creatures: { groups: ['demons'], classic: ['demon', 'skitter', 'soldier', 'zombie'], boss: ['boss_demon_lord', 'boss_hell_beast', 'demon_brute'], lead: ['demons'] },
-    weapons: { classic: ['knife', 'pistol', 'shotgun', 'double', 'minigun', 'rocket', 'plasma'], kinds: ['firearm', 'shotgun', 'launcher'] },
+    // EX: hell's explosives are the loud, fast ones (limpets, rocket swarms); its industrial pack's dynamite, mines and charges stay out.
+    weapons: { classic: ['knife', 'pistol', 'shotgun', 'double', 'minigun', 'rocket', 'plasma'], kinds: ['firearm', 'shotgun', 'launcher'], not: ['dynamite', 'proximity_mine', 'demolition_charge'] },
     light: { base: 55, fx: 'fire', tint: '#ffd0b0', ambient: 10 },
     env: { skies: ['dusk', 'night'], fog: '#300808', fogDensity: 30, weather: ['embers', 'ash', 'none'], rain: 0 },
     hazards: ['lava', 'slime'], water: ['blood'],

@@ -37,6 +37,7 @@ import {
   type MeleeMeta,
   type PenetrationMeta,
 } from '../project/weaponMeta';
+import { explosiveUrls, parseExplosive, type ExplosiveSpec } from './explosive';
 
 /** The game's own weapons (knife, pistol… crudexbow): a pack weapon's base is one of these. */
 export const CLASSIC_WEAPON_IDS: readonly string[] = Object.keys((weaponManifest as { weapons: Record<string, unknown> }).weapons);
@@ -112,6 +113,8 @@ export interface PackWeapon {
   quiet?: boolean;
   /** Works under water. */
   underwater?: boolean;
+  /** EX: an explosive weapon's own way of being thrown, laid or fired, sticking and going off (src/assets/explosive.ts). */
+  explosive?: ExplosiveSpec;
   /** A weapon made in this project's Weapon Studio (src/weaponstudio): what it sets beyond a pack weapon's numbers. */
   studio?: StudioWeaponExtras;
   // ---- COMBAT (src/project/weaponMeta.ts): its own, when its data sets one (else its kind's, as it comes).
@@ -427,7 +430,16 @@ export function parseWeaponPack(
         w.ammoPickupUrl = u;
       }
     }
-    w.kind = kindOf(base, pack, !!w.projectile);
+    // EX: an explosive weapon's block (how it is thrown, laid or fired, sticks and goes off); an explosive is a launcher.
+    if (raw.explosive !== undefined) {
+      const ex = parseExplosive(raw.explosive, url);
+      if (typeof ex === 'string') {
+        bad(ex);
+        continue;
+      }
+      w.explosive = ex;
+    }
+    w.kind = w.explosive && !w.projectile ? 'launcher' : kindOf(base, pack, !!w.projectile);
     weapons.push(w);
   }
   // Ammunition pickups (they refill one of the game's own kinds).
@@ -555,13 +567,14 @@ export const PACK_PICTURE_URLS: readonly string[] = Object.values(packPng);
 /** The game's own weapon a weapon works like: its base for a pack weapon, itself otherwise. */
 export const weaponBase = (id: string): string => weapons.get(id)?.base ?? id;
 
-/** Every picture of one pack weapon (first-person, pickup, thrown), for exports. */
+/** Every picture of one pack weapon (first-person, pickup, thrown, an explosive's own), for exports. */
 export function packWeaponUrls(w: PackWeapon): string[] {
   return [
     ...Object.values(w.frames).map((f) => f.url),
     w.pickupUrl,
     ...(w.ammoPickupUrl ? [w.ammoPickupUrl] : []),
     ...(w.projectile ? [...w.projectile.flying, w.projectile.rest ?? '', w.projectile.stuck ?? ''] : []),
+    ...explosiveUrls(w.explosive),
   ].filter(Boolean);
 }
 

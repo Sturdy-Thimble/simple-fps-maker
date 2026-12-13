@@ -511,6 +511,8 @@ for (const w of Object.keys(DEFAULT_WEAPONS) as WeaponId[]) DEFAULT_WEAPONS[w].a
 function packWeaponAim(p: PackWeapon): WeaponAim {
   const base = defaultWeaponAim(p.base as WeaponId);
   if (p.kind === 'melee') return base;
+  // EX: a remote charge's aim control sets its charges off (it does not aim).
+  if (p.explosive?.detonation === 'remote') return { ...base, on: false };
   const scope = p.stats.scope;
   if (scope !== undefined && scope > 0) return { on: true, style: 'scope', zoom: Math.max(1.1, Math.min(10, scope)) };
   // A rifle built on the sniper rifle with its own aim pictures (or scope 0) looks along its sights, not through a scope.

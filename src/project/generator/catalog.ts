@@ -94,6 +94,8 @@ const WEAPON_TIER: Record<string, number> = {
  * by their own firepower instead (damage a second), from the energy pistol (1) up to the energy cannon (4).
  */
 function packTier(w: PackWeapon): number {
+  // EX: an explosive is a heavy weapon (a rocket salvo the heaviest), whatever it is built on.
+  if (w.explosive) return w.base === 'rocket' ? WEAPON_TIER.rocket : WEAPON_TIER.grenade;
   if (w.base !== 'plasma') return WEAPON_TIER[w.base] ?? 2;
   const dps = w.stats.damage * (w.stats.pellets ?? 1) * w.stats.shotsPerSecond;
   return dps < 65 ? 1 : dps < 100 ? 2 : dps < 160 ? 3 : 4;

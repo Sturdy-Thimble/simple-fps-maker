@@ -2071,6 +2071,8 @@ const api = {
         ...(p.stats.pellets ? { pellets: p.stats.pellets } : {}),
         ...(p.stats.heavyDamage ? { heavyDamage: p.stats.heavyDamage } : {}),
         combat: combatOf(p.id as WeaponId),
+        // EX: how an explosive goes off (src/assets/explosive.ts), without its pictures.
+        ...(p.explosive ? { explosive: (({ sprite: _s, ...e }) => e)(p.explosive) } : {}),
         notes: p.notes,
       };
     });

@@ -1,0 +1,81 @@
+/**
+ * EX (owner 2026-12-12: "generate explosives appropriate to the theme"): the explosive weapons of the weapon library on
+ * generated maps. Each theme gets the ones that fit it (a frontier's dynamite, a base's mines and charges, a techbase's
+ * rocket swarm, a station's vortex charge; none in the old worlds, in horror or in the city), and the generator's rules
+ * for explosives hold for them as for the old launchers: at most one kind of explosive on a map, never early on the way,
+ * never handed out twice, every pickup reachable (the map check proves it) and on walkable floor.
+ */
+import { describe, expect, it } from 'vitest';
+import { generateMap, type GenOptions } from './index';
+import { themeKit, allThemes } from './catalog';
+import { THEMES } from './themes';
+import { isAutomatic, weaponCategory } from './weaponMix';
+import { getPackWeapon } from '../../assets/weaponPacks';
+
+const NEW = ['dynamite', 'proximity_mine', 'demolition_charge', 'vortex_charge', 'limpet_launcher', 'swarm_launcher', 'cluster_launcher'];
+const kitOf = (id: string) => themeKit(THEMES.find((t) => t.id === id)!);
+const newIn = (id: string) =>
+  kitOf(id)
+    .arms.filter((a) => NEW.includes(a.id))
+    .map((a) => a.id)
+    .sort();
+
+describe('EX: explosives per theme', () => {
+  it('every new explosive is an explosive (not automatic), and a heavy weapon', () => {
+    for (const id of NEW) {
+      expect(weaponCategory(id), id).toBe('explosive');
+      expect(isAutomatic(id), id).toBe(false);
+    }
+    for (const t of allThemes())
+      for (const a of themeKit(t).arms.filter((x) => NEW.includes(x.id))) expect(a.tier, `${t.id} ${a.id}`).toBeGreaterThanOrEqual(4);
+  });
+
+  it('each theme gets the explosives that fit it', () => {
+    expect(newIn('western')).toEqual(['dynamite']);
+    expect(newIn('zombie')).toEqual(['dynamite']);
+    expect(newIn('postapoc')).toEqual(['dynamite']);
+    expect(newIn('scifi')).toEqual(['vortex_charge']);
+    expect(newIn('hell')).toEqual(['limpet_launcher', 'swarm_launcher']);
+    expect(newIn('military')).toEqual(['cluster_launcher', 'demolition_charge', 'dynamite', 'limpet_launcher', 'proximity_mine', 'swarm_launcher']);
+    expect(newIn('industrial')).toEqual(['cluster_launcher', 'demolition_charge', 'dynamite', 'limpet_launcher', 'proximity_mine', 'swarm_launcher']);
+    // None in the old worlds (no explosives before gunpowder), in horror (tension, not firepower), the city or the wild.
+    for (const id of ['fantasy', 'ancient', 'prehistoric', 'horror', 'urban', 'wilderness']) expect(newIn(id), id).toEqual([]);
+    // The sci-fi theme still has only weapons that use energy cells (the vortex charge does).
+    for (const a of kitOf('scifi').arms) expect(a.ammo === null || a.ammo === 'cells', a.id).toBe(true);
+    expect(getPackWeapon('vortex_charge')!.base).toBe('plasma');
+  });
+});
+
+describe('EX: explosives on generated maps keep the generator rules', () => {
+  const CODES = ['AAAA-AAAA', 'K7QM-29XA', 'BCDE-2345', 'MNPQ-RSTU', 'WPN1-0001', 'WPN2-0002'];
+  const seen = new Set<string>();
+  for (const theme of ['military', 'industrial', 'hell', 'western', 'zombie', 'scifi'])
+    it(`${theme}: one explosive kind at most, not early on the way, reachable on walkable floor (6 codes, small and medium)`, () => {
+      for (const code of CODES)
+        for (const size of ['small', 'medium'] as const) {
+          const o: Partial<GenOptions> = { theme, code, size, mode: 'campaign', difficulty: 'medium', weapons: 'theme', music: false };
+          const r = generateMap(o);
+          const what = `${theme} ${code} ${size}`;
+          expect(r.ok, `${what}: ${r.check.failures.join(' | ')}`).toBe(true);
+          const things = r.level.floors.flatMap((fl, fi) => fl.things.map((t) => ({ t, fl, fi })));
+          const booms = things.filter(({ t }) => t.type.startsWith('weapon_') && weaponCategory(t.type.slice(7)) === 'explosive');
+          const kinds = new Set(booms.map(({ t }) => t.type.slice(7)));
+          expect(kinds.size, `${what}: explosive kinds ${[...kinds]}`).toBeLessThanOrEqual(1);
+          for (const { t, fl } of booms) {
+            seen.add(t.type.slice(7));
+            const x = Math.floor(t.x);
+            const y = Math.floor(t.y);
+            expect(fl.cells[y * fl.width + x]?.kind, `${what}: ${t.type} on floor`).toBe('floor');
+          }
+          // The map check finds every thing reachable (a pickup in a wall or shut away fails it).
+          expect(
+            r.check.failures.filter((f) => /reach|weapon/i.test(f)),
+            what,
+          ).toEqual([]);
+        }
+    });
+
+  it('the new explosives do turn up on generated maps', () => {
+    expect([...seen].filter((id) => NEW.includes(id)).length, `seen: ${[...seen]}`).toBeGreaterThan(0);
+  });
+});

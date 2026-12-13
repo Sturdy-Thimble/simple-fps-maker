@@ -1,5 +1,5 @@
 """
-Original melee, fantasy, magic, energy and experimental weapons for Simple FPS Maker: knives,
+Original melee, fantasy, magic, energy and experimental weapons and explosives for Simple FPS Maker: knives,
 swords, axes, hammers, clubs, polearms, improvised and powered tools, energy blades, staffs,
 wands, odd launchers and the science-fiction guns. Everything is built from simple shapes in
 code (boxes, cylinders, spheres, extruded outlines) and rendered with Blender, held by the
@@ -45,6 +45,7 @@ PACKS_OF = {
     'arms-energy': 'Odd, energy and experimental weapons',
     'arms-scifi': 'Science-fiction guns',
     'arms-thrown': 'Thrown weapons',
+    'arms-explosives': 'Explosives',
 }
 
 # Frames each style makes, and how the firing frames play (picture, seconds). Melee: fire1 is
@@ -293,6 +294,44 @@ W('militarybow', 'Military bow', 'recurve', 'bow', 'Bows', 0.5, ['military', 'su
   (55, 1.25, 1, 0.35, 80), ('recurve', 0.95), pack=BW)
 W('energybow', 'Sci-fi energy bow', 'compound', 'bow', 'Bows', 0.5, ['scifi'], ['bow', 'energy', 'glowing', 'white', 'cyan'],
   (58, 1.3, 1, 0.3, 90), ('energy-bow', 1.0), pack=BW)
+
+# ---- EX (owner 2026-12-12, "explosive weapon variety"): thrown, laid, stuck and fired charges, each with its own way of
+# going off. explosive: the pack's `explosive` block (src/assets/explosive.ts; the game's side is src/runtime/explosives.ts).
+# world: widths (map units) of the pictures of it laid or stuck (rest0, rest1: its light off and on). Thrown and laid ones
+# are held like the thrown rock (moves 'rock'); 'lay' has no aim pictures (a remote charge's aim control sets it off).
+STYLES['lay'] = dict(frames=['idle', 'draw1', 'fire1'], anim=[['fire1', 0.2], ['draw1', 0.14]])
+EX_THROW = [['fire1', 0.2], ['draw2', 0.1], ['draw1', 0.1]]  # the throw, then the next one raised into the hand
+EX, EXG = 'arms-explosives', 'Explosives'
+W('dynamite', 'Dynamite', 'grenade', 'throw', EXG, 0.34, ['industrial', 'survival', 'postapoc'], ['dynamite', 'fuse', 'thrown', 'timed', 'mining', 'frontier'],
+  (120, 1.0, 1, 0.6, 30), ('throw', 0.85), pack=EX, moves='rock', anim=EX_THROW,
+  explosive=dict(detonation='fuse', fuse=2.6, bounce=0.35, gravity=0.8, speed=10, radius=2.6, thrown=True),
+  notes='A lit bundle of three sticks, thrown by hand. It bounces and rolls, and goes off when the fuse burns down, whatever it hits.')
+W('proximity_mine', 'Proximity mine', 'grenade', 'lay', EXG, 0.3, ['military', 'industrial'], ['mine', 'proximity', 'laid', 'trap', 'sensor'],
+  (140, 1.25, 1, 0.5, 12), ('throw', 1.0), pack=EX, moves='hold', world=dict(rest0=0.2, rest1=0.2),
+  explosive=dict(detonation='proximity', sticks='floor', speed=6, gravity=1, bounce=0.25, radius=2.4, trigger=1.4, arm=1.2, delay=0.3, most=5,
+                 thrown=True),
+  notes='Tossed down, it settles on the floor and arms after a moment (its light blinks); an enemy or another player coming near sets it off. Five out at most.')
+W('demolition_charge', 'Demolition charge', 'grenade', 'lay', EXG, 0.3, ['military', 'industrial', 'urban'], ['charge', 'remote', 'sticky', 'demolition', 'detonator'],
+  (170, 1.4, 1, 0.5, 14), ('throw', 0.75), pack=EX, moves='hold', world=dict(rest0=0.18, rest1=0.18),
+  explosive=dict(detonation='remote', sticks='any', speed=8, gravity=1, radius=3.0, most=4, thrown=True),
+  notes='Sticks to walls, floors, ceilings and enemies. Press aim with it in hand to set off every charge you have out. Four out at most.')
+W('vortex_charge', 'Vortex charge', 'plasma', 'throw', EXG, 0.3, ['scifi'], ['vortex', 'gravity', 'implosion', 'thrown', 'sci-fi', 'energy'],
+  (110, 0.9, 15, 0.7, 20), ('implosion', 1.2), pack=EX, moves='rock', anim=EX_THROW, world=dict(rest0=0.16, rest1=0.16),
+  explosive=dict(detonation='fuse', fuse=1.6, sticks='floor', speed=9, gravity=0.7, bounce=0.3, radius=2.6, pull=dict(seconds=0.8, strength=5),
+                 cost=15, thrown=True),
+  notes='An energy orb that settles where it lands, pulls everything round it in, then bursts. Uses 15 energy cells a throw.')
+W('limpet_launcher', 'Limpet launcher', 'grenade', 'gun', EXG, 0.44, ['military', 'boomer', 'classic'], ['launcher', 'sticky', 'limpet', 'magnetic', 'timed'],
+  (85, 1.25, 5, 2.4, 40), ('grenade', 1.15), pack=EX, rig='grenade', world=dict(rest0=0.14, rest1=0.14),
+  explosive=dict(detonation='fuse', fuse=1.5, sticks='any', speed=15, gravity=0.6, radius=2.0),
+  notes='Fires magnetic limpets that stick to whatever they hit (an enemy too, and go with it) and go off a moment later.')
+W('swarm_launcher', 'Swarm launcher', 'rocket', 'gun', EXG, 0.5, ['classic', 'boomer', 'military'], ['launcher', 'rockets', 'salvo', 'swarm', 'pod'],
+  (26, 0.8, 3, 2.8, 55), ('missile', 1.25), pack=EX, rig='rocket',
+  explosive=dict(detonation='impact', salvo=5, spread=0.085, speed=16, radius=1.3),
+  notes='Each pull of the trigger fires a fan of five small rockets for one round: weaker blasts that cover a crowd.')
+W('cluster_launcher', 'Cluster launcher', 'grenade', 'gun', EXG, 0.5, ['military', 'boomer'], ['launcher', 'cluster', 'bomblets', 'mortar', 'area'],
+  (60, 0.75, 3, 2.6, 45), ('mortar', 1.0), pack=EX, rig='rocket', world=dict(rest0=0.1),
+  explosive=dict(detonation='impact', gravity=0.9, speed=13, radius=2.0, cluster=dict(count=6, share=0.5, radius=1.4)),
+  notes='Lobs a shell that bursts on the first thing it touches and scatters six bomblets that bounce about and go off within a second.')
 
 
 def wanted_ids(only):
@@ -2243,6 +2282,16 @@ if IN_BLENDER:
         'aim': ub((0.1, 0.32, -0.14), (-0.75, 0.45, 0.45), (0.35, 0.1, -0.93), (0.3, 0.06, -0.46)),
         'aimfire': ub((0.03, 0.44, -0.09), (-0.9, 0.35, 0.1), (0.1, -0.15, 1.0), (0.24, 0.16, -0.4)),
     }
+    # EX: a bigger charge (a mine, a demolition charge) held like the rock, but further in and higher so it shows.
+    KEYS['hold'] = {
+        'idle': ub((0.07, 0.36, -0.055), (-0.75, 0.45, 0.45), (0.35, 0.1, -0.93), (0.25, 0.14, -0.42)),
+        'draw1': ub((0.11, 0.32, -0.11), (-0.6, 0.35, 0.7), (0.4, 0.0, -0.9), (0.28, 0.1, -0.46)),
+        'draw2': ub((0.16, 0.26, -0.2), (-0.5, 0.3, 0.8), (0.45, -0.1, -0.88), (0.32, 0.05, -0.5)),
+        'fire1': KEYS['rock']['fire1'],
+        'aim': KEYS['rock']['aim'],
+        'aimfire': KEYS['rock']['aimfire'],
+    }
+    FRAME_OPTS['hold'] = FRAME_OPTS['rock']
     KEYS['javelin'] = {
         'idle': ub((0.17, 0.3, -0.12), (-0.12, 1, 0.1), (0.5, -0.1, 0.85), (0.34, 0.06, -0.42)),
         'draw1': ub((0.2, 0.2, -0.07), (-0.1, 1, 0.14), (0.5, -0.1, 0.85), (0.4, -0.04, -0.32)),
@@ -2592,6 +2641,292 @@ if IN_BLENDER:
         },
     }
 
+    # ===================================================================== EX: explosives
+    # Thrown and laid ones are held in the right hand like the thrown rock (the grip's axis +Z through the origin); the
+    # launchers are built over the grenade launcher's and the rocket launcher's layouts (grips, sights) as the odd and
+    # sci-fi launchers above are. All of it this project's own design, from simple shapes.
+    DYN_RED = lambda: mat('arm_dyn_red', (0.5, 0.05, 0.035), 0.0, 0.55)
+    DYN_PAPER = lambda: mat('arm_dyn_paper', (0.62, 0.52, 0.34), 0.0, 0.85)
+    FUSE_CORD = lambda: mat('arm_fuse_cord', (0.09, 0.075, 0.06), 0.0, 0.9)
+    MINE_OD = lambda: mat('arm_mine_od', (0.15, 0.19, 0.085), 0.15, 0.62)
+    MINE_DARK = lambda: mat('arm_mine_dark', (0.045, 0.05, 0.04), 0.4, 0.5)
+    PUTTY = lambda: mat('arm_putty', (0.58, 0.55, 0.43), 0.0, 0.85)
+    WRAP_OD = lambda: mat('arm_wrap_od', (0.11, 0.15, 0.07), 0.0, 0.7)
+    LED_RED_OFF = lambda: mat('arm_led_red_off', (0.18, 0.02, 0.02), 0.0, 0.25)
+    LED_GREEN_OFF = lambda: mat('arm_led_green_off', (0.02, 0.14, 0.03), 0.0, 0.25)
+    LED_AMBER_OFF = lambda: mat('arm_led_amber_off', (0.2, 0.1, 0.01), 0.0, 0.25)
+    VOID_SHELL = lambda: mat('arm_void_shell', (0.1, 0.1, 0.14), 0.75, 0.28)
+    VOID_TRIM = lambda: mat('arm_void_trim', (0.6, 0.62, 0.68), 0.9, 0.25)
+    LIMPET_YELLOW = lambda: mat('arm_limpet_yellow', (0.85, 0.58, 0.05), 0.1, 0.42)
+    POD_GREY = lambda: mat('arm_pod_grey', (0.075, 0.08, 0.085), 0.0, 0.7)
+    SHELL_TAN = lambda: mat('arm_shell_tan', (0.48, 0.4, 0.24), 0.2, 0.55)
+    EX_GLOWS = {'red': 'arm_glow_red', 'green': 'arm_glow_green', 'orange': 'arm_glow_orange', 'violet': 'arm_glow_violet'}
+
+    def led(parent, loc, r, c, on, name='led'):
+        """A small status light: glowing when on, a dark lens when off."""
+        off = {'red': LED_RED_OFF, 'green': LED_GREEN_OFF, 'orange': LED_AMBER_OFF}[c]
+        return ball(parent, r, loc, m=glow(c, 5.0, '_led') if on else off(), name=name)
+
+    def dynamite_bundle(parent, lit=True, name='dyn'):
+        """Three red sticks taped together along +Z (0.2 m long), a fuse out of the top one, its spark when lit."""
+        b = empty(name, parent)
+        for k, (x, y) in enumerate(((-0.0145, -0.0085), (0.0145, -0.0085), (0.0, 0.0165))):
+            cyl(b, 0.0145, 0.2, (x, y, 0.0), m=DYN_RED(), seg=16, bev=0.0015, name=f'{name}_stick{k}', axis='Z')
+            for s in (-1, 1):
+                cyl(b, 0.0128, 0.003, (x, y, s * 0.1), m=DYN_PAPER(), seg=16, name=f'{name}_end{k}{s}', axis='Z')
+        for z in (-0.055, 0.055):
+            cyl(b, 0.0312, 0.02, (0, 0.0, z), m=TAPE(), seg=24, name=f'{name}_tape{z}', axis='Z')
+        tip = (0.014, 0.05, 0.158)
+        rod(b, (0.0, 0.0165, 0.1), (0.003, 0.032, 0.134), 0.0021, m=FUSE_CORD(), seg=6, name=f'{name}_fuse0')
+        rod(b, (0.003, 0.032, 0.134), tip, 0.0021, m=FUSE_CORD(), seg=6, name=f'{name}_fuse1')
+        if lit:
+            spark(b, tip, 0.016, 'orange', name=f'{name}_spark')
+        return b, tip
+
+    def build_dynamite(root):
+        t = empty('thrown', root)
+        _, tip = dynamite_bundle(t)
+        return {'muzzle': tip, 'thrown': t}
+
+    def mine_disc(parent, on=False, name='mine'):
+        """A round mine lying flat (+Z up): an olive body, a dark sensor dome on top, a status light, a ring of bolts."""
+        m = empty(name, parent)
+        cyl(m, 0.06, 0.026, (0, 0, 0.013), m=MINE_OD(), seg=32, bev=0.004, name=f'{name}_body', axis='Z')
+        cyl(m, 0.062, 0.006, (0, 0, 0.004), m=MINE_DARK(), seg=32, bev=0.0015, name=f'{name}_base', axis='Z')
+        ball(m, 0.022, (0, 0, 0.026), (1, 1, 0.55), m=MINE_DARK(), name=f'{name}_dome')
+        cyl(m, 0.026, 0.004, (0, 0, 0.027), m=STEEL(), seg=28, name=f'{name}_dome_ring', axis='Z')
+        for k in range(8):
+            a = k / 8 * math.tau
+            cyl(m, 0.0035, 0.004, (math.cos(a) * 0.046, math.sin(a) * 0.046, 0.0275), m=STEEL(), seg=8, name=f'{name}_bolt{k}', axis='Z')
+        box(m, (0.03, 0.012, 0.004), (0, -0.04, 0.027), m=YELLOW(), bev=0.001, name=f'{name}_label')
+        led(m, (0.0, 0.034, 0.03), 0.0075, 'red', on, name=f'{name}_led')
+        return m
+
+    def build_proximity_mine(root):
+        # Held by its edge, the disc standing up in the hand, its top towards the palm's open side.
+        t = empty('thrown', root)
+        mine_disc(empty('m', t, (0.0, 0.045, 0.0), (90, 0, 90)))
+        return {'muzzle': (0.0, 0.045, 0.06), 'thrown': t}
+
+    def charge_brick(parent, on=False, name='chg'):
+        """A demolition charge along +Z: a putty block in olive wrap, two straps, a detonator with a light and an aerial."""
+        c = empty(name, parent)
+        box(c, (0.046, 0.06, 0.11), (0, 0.0, 0.0), m=WRAP_OD(), bev=0.004, name=f'{name}_block')
+        box(c, (0.04, 0.054, 0.104), (0, 0.0035, 0.0), m=PUTTY(), bev=0.003, name=f'{name}_putty')
+        for z in (-0.035, 0.035):
+            box(c, (0.05, 0.064, 0.012), (0, 0.0, z), m=RUBBER(), bev=0.0015, name=f'{name}_strap{z}')
+        box(c, (0.034, 0.02, 0.036), (0, 0.04, 0.025), m=MINE_DARK(), bev=0.003, name=f'{name}_det')
+        box(c, (0.022, 0.004, 0.012), (0, 0.0505, 0.031), m=LENS(), bev=0.0008, name=f'{name}_screen')
+        led(c, (0.01, 0.051, 0.015), 0.006, 'green', on, name=f'{name}_led')
+        rod(c, (-0.01, 0.042, 0.043), (-0.014, 0.046, 0.085), 0.0016, m=STEEL(), seg=6, name=f'{name}_aerial')
+        ball(c, 0.003, (-0.014, 0.046, 0.086), m=RUBBER(), name=f'{name}_aerial_tip')
+        return c
+
+    def build_demolition_charge(root):
+        t = empty('thrown', root)
+        charge_brick(t)
+        return {'muzzle': (0, 0.05, 0.06), 'thrown': t}
+
+    def vortex_orb(parent, bright=1.0, turn=0.0, name='vx'):
+        """A dark sphere with a violet core showing through slots, two trim rings round it at angles, small emitter nubs."""
+        v = empty(name, parent)
+        ball(v, 0.03, (0, 0, 0), m=VOID_SHELL(), name=f'{name}_shell')
+        ball(v, 0.021, (0, 0, 0), m=glow('violet', 3.0 * bright, '_vx'), name=f'{name}_core')
+        for k in range(4):
+            a = k / 4 * 360 + turn
+            box(v, (0.006, 0.062, 0.016), (0, 0, 0), (0, 0, a), m=glow('violet', 3.0 * bright, '_vx'), bev=0.001, name=f'{name}_slot{k}')
+        M.torus(v, 0.041, 0.0035, (0, 0, 0), (90, 0, turn), m=VOID_TRIM(), seg=36, seg2=8, name=f'{name}_ring0')
+        M.torus(v, 0.037, 0.003, (0, 0, 0), (0, 60, 30 + turn), m=VOID_TRIM(), seg=36, seg2=8, name=f'{name}_ring1')
+        for k, d in enumerate(((1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1))):
+            ball(v, 0.0055, tuple(c * 0.041 for c in d), m=glow('violet', 3.0 * bright, '_vx'), name=f'{name}_nub{k}')
+        return v
+
+    def build_vortex_charge(root):
+        t = empty('thrown', root)
+        vortex_orb(empty('o', t, (-0.024, 0.004, 0.004)))
+        return {'muzzle': (-0.024, 0.004, 0.004), 'thrown': t, 'glows': ['arm_glow_violet_vx']}
+
+    def limpet(parent, on=False, name='lp'):
+        """A limpet along +Y (its magnet face forward): a yellow dome on a dark magnet ring, a fuse light on its back."""
+        l = empty(name, parent)
+        cyl(l, 0.026, 0.012, (0, 0.006, 0), m=MINE_DARK(), seg=24, bev=0.002, name=f'{name}_magnet', axis='Y')
+        cyl(l, 0.02, 0.004, (0, 0.0135, 0), m=COPPER(), seg=24, name=f'{name}_face', axis='Y')
+        ball(l, 0.025, (0, -0.004, 0), (1, 0.75, 1), m=LIMPET_YELLOW(), name=f'{name}_dome')
+        for k in range(3):
+            box(l, (0.052, 0.004, 0.005), (0, -0.004 - k * 0.006, 0), (0, k * 60, 0), m=MINE_DARK(), bev=0.0008, name=f'{name}_band{k}')
+        led(l, (0, -0.025, 0), 0.0075, 'orange', on, name=f'{name}_led')
+        return l
+
+    def build_limpet_launcher(root):
+        """Over the grenade launcher's layout (its grips, its drum turning): an olive body, a four-chamber drum of limpets,
+        a short wide barrel ending in a copper magnet ring."""
+        drum = empty('drum', root, (0, 0.11, 0.0))
+        cyl(drum, 0.032, 0.13, (0, 0, 0), m=MINE_DARK(), seg=24, bev=0.003, name='drum_core')
+        for k in range(4):
+            a = R(45 + k * 90)
+            p = (math.cos(a) * 0.046, 0, math.sin(a) * 0.046)
+            cyl(drum, 0.025, 0.12, p, m=MINE_OD(), seg=20, bev=0.002, name=f'chamber{k}', axis='Y')
+            limpet(empty(f'lp{k}', drum, (p[0], 0.05, p[2])), name=f'drum_lp{k}')
+        for y in (-0.064, 0.064):
+            cyl(drum, 0.074, 0.008, (0, y, 0), m=MINE_DARK(), seg=32, bev=0.002, name=f'drum_plate{y}')
+        cyl(root, 0.014, 0.18, (0, 0.11, 0), m=STEEL(), seg=14, name='axle', axis='Y')
+        box(root, (0.054, 0.07, 0.094), (0, 0.012, 0.012), m=MINE_OD(), bev=0.005, name='rear_frame')
+        box(root, (0.054, 0.022, 0.1), (0, 0.186, 0.012), m=MINE_OD(), bev=0.004, name='front_plate')
+        box(root, (0.03, 0.2, 0.014), (0, 0.1, 0.079), m=MINE_DARK(), bev=0.003, name='top_strap')
+        box(root, (0.03, 0.2, 0.014), (0, 0.1, -0.063), m=MINE_DARK(), bev=0.003, name='bottom_strap')
+        cyl(root, 0.034, 0.17, (0, 0.28, 0.043), m=MINE_OD(), seg=24, bev=0.002, name='barrel', axis='Y')
+        for i, y in enumerate((0.22, 0.25, 0.28)):
+            cyl(root, 0.0352, 0.012, (0, y, 0.043), m=YELLOW() if i % 2 == 0 else MINE_DARK(), seg=24, name=f'hazard{i}', axis='Y')
+        cyl(root, 0.044, 0.05, (0, 0.385, 0.043), m=MINE_DARK(), r2=0.048, seg=28, bev=0.002, name='muzzle_bell', axis='Y')
+        M.torus(root, 0.04, 0.006, (0, 0.412, 0.043), (90, 0, 0), m=COPPER(), seg=32, seg2=8, name='magnet_ring')
+        cyl(root, 0.034, 0.004, (0, 0.409, 0.043), m=BORE(), seg=24, name='bore', axis='Y')
+        box(root, (0.026, 0.016, 0.008), (0, 0.02, 0.09), m=MINE_DARK(), bev=0.001, name='leaf_base')
+        for s in (-1, 1):
+            box(root, (0.008, 0.003, 0.02), (s * 0.0075, 0.02, 0.104), m=MINE_DARK(), bev=0.0005, name=f'leaf_ear{s}')
+            box(root, (0.003, 0.012, 0.03), (s * 0.0085, 0.4, 0.093), m=MINE_DARK(), bev=0.0006, name=f'front_ear{s}')
+        box(root, (0.003, 0.005, 0.03), (0, 0.4, 0.09), m=MINE_DARK(), bev=0.0005, name='front_post')
+        box(root, (0.02, 0.016, 0.008), (0, 0.4, 0.08), m=MINE_DARK(), bev=0.001, name='front_base')
+        box(root, (0.012, 0.03, 0.012), (0.03, 0.0, 0.05), m=MINE_DARK(), bev=0.002, name='status_box')
+        ball(root, 0.0045, (0.037, 0.008, 0.05), m=glow('orange', 2.0), name='status_light')
+        prism(root, [(-0.03, -0.034), (0.008, -0.034), (-0.006, -0.12), (-0.042, -0.125)], 0.03, m=RUBBER(), bev=0.005, name='grip')
+        box(root, (0.022, 0.07, 0.014), (0, 0.31, 0.012), m=MINE_DARK(), bev=0.003, name='grip_mount')
+        prism(root, [(0.29, 0.008), (0.33, 0.008), (0.325, -0.088), (0.295, -0.088)], 0.028, m=RUBBER(), bev=0.005, name='front_grip')
+        prism(root, [(-0.02, 0.055), (-0.02, -0.025), (-0.24, -0.05), (-0.265, -0.06), (-0.265, 0.055), (-0.24, 0.06)], 0.022, m=MINE_OD(), bev=0.005, name='stock')
+        box(root, (0.03, 0.016, 0.12), (0, -0.272, 0.0), m=RUBBER(), bev=0.005, name='butt_pad')
+        return {'muzzle': (0, 0.415, 0.043), 'drum': drum, 'rear': (0, 0.02, 0.114), 'sight': (0, 0.4, 0.105), 'glows': ['arm_glow_orange'], 'colour': 'orange',
+                'flash': 0.06}
+
+    def mini_rocket(parent, name='mr'):
+        """A small rocket along +Y: a grey body, a red nose, four little fins."""
+        r = empty(name, parent)
+        cyl(r, 0.012, 0.11, (0, 0, 0), m=POD_GREY(), seg=12, name=f'{name}_body', axis='Y')
+        cyl(r, 0.012, 0.03, (0, 0.07, 0), m=PAINT_RED(), r2=0.001, seg=12, name=f'{name}_nose', axis='Y')
+        for k in range(4):
+            box(r, (0.002, 0.024, 0.014), (0, -0.045, 0), (0, k * 45, 0), m=MINE_DARK(), bev=0.0005, name=f'{name}_fin{k}')
+        return r
+
+    def build_swarm_launcher(root):
+        """Over the rocket launcher's layout: a box pod of six small tubes (two rows of three), a hazard band, an exhaust
+        grille at the back, the sights on a rail on the left."""
+        box(root, (0.128, 0.66, 0.088), (0, 0.17, 0.06), m=POD_GREY(), bev=0.006, name='pod')
+        box(root, (0.132, 0.04, 0.092), (0, 0.42, 0.06), m=YELLOW(), bev=0.003, name='band_yellow')
+        for k in range(5):
+            box(root, (0.133, 0.008, 0.093), (0, 0.405 + k * 0.008 - 0.016, 0.06), (0, 45, 0), m=MINE_DARK(), bev=0, name=f'band_stripe{k}')
+        box(root, (0.134, 0.03, 0.094), (0, -0.14, 0.06), m=MINE_DARK(), bev=0.004, name='rear_collar')
+        box(root, (0.12, 0.004, 0.08), (0, -0.162, 0.06), m=BORE(), bev=0, name='exhaust')
+        for k in range(5):
+            box(root, (0.122, 0.006, 0.004), (0, -0.165, 0.032 + k * 0.014), m=MINE_DARK(), bev=0, name=f'grille{k}')
+        tubes = [(x, z) for z in (0.04, 0.08) for x in (-0.04, 0.0, 0.04)]
+        wh = empty('warhead', root)
+        for k, (x, z) in enumerate(tubes):
+            cyl(root, 0.017, 0.012, (x, 0.5, z), m=MINE_DARK(), seg=16, name=f'mouth_rim{k}', axis='Y')
+            cyl(root, 0.0135, 0.004, (x, 0.5045, z), m=BORE(), seg=16, name=f'mouth{k}', axis='Y')
+            cyl(wh, 0.011, 0.024, (x, 0.494, z), m=PAINT_RED(), r2=0.002, seg=12, name=f'warhead_nose{k}', axis='Y')
+        x = -0.088
+        for y in (0.17, 0.235):
+            box(root, (0.007, 0.008, 0.042), (x, y, 0.1), m=MINE_DARK(), bev=0.001, name=f'rail_post{y}')
+        box(root, (0.01, 0.1, 0.007), (x, 0.2, 0.124), m=MINE_DARK(), bev=0.001, name='sight_rail')
+        box(root, (0.03, 0.04, 0.012), (-0.07, 0.2, 0.1), m=MINE_DARK(), bev=0.002, name='sight_arm')
+        box(root, (0.014, 0.012, 0.012), (x, 0.16, 0.132), m=MINE_DARK(), bev=0.002, name='aperture_post')
+        M.torus(root, 0.0085, 0.0024, (x, 0.16, 0.148), (90, 0, 0), m=MINE_DARK(), seg=24, seg2=8, name='aperture')
+        box(root, (0.0035, 0.006, 0.026), (x, 0.245, 0.137), m=MINE_DARK(), bev=0.0005, name='front_post')
+        ball(root, 0.004, (0.066, 0.3, 0.09), m=glow('red', 2.0), name='armed_light')
+        prism(root, [(-0.03, 0.02), (0.02, 0.02), (0.0, -0.09), (-0.045, -0.09)], 0.03, m=RUBBER(), bev=0.005, name='grip')
+        prism(root, [(0.2, 0.02), (0.24, 0.02), (0.23, -0.07), (0.2, -0.07)], 0.028, m=RUBBER(), bev=0.005, name='front_grip')
+        return {'muzzle': (0, 0.52, 0.06), 'muzzles': [(x, 0.52, z) for x, z in tubes[:3]], 'rear': (x, 0.16, 0.148), 'sight': (x, 0.245, 0.15),
+                'glows': ['arm_glow_red'], 'colour': 'orange', 'flash': 0.07, 'flash2': False}
+
+    def cluster_shell(parent, name='cs'):
+        """A cluster shell along +Y: a tan body with a ribbed dome nose (the bomblets' cases showing), a red band, fins."""
+        s = empty(name, parent)
+        cyl(s, 0.03, 0.12, (0, 0, 0), m=SHELL_TAN(), seg=20, bev=0.002, name=f'{name}_body', axis='Y')
+        ball(s, 0.03, (0, 0.06, 0), (1, 1.1, 1), m=SHELL_TAN(), name=f'{name}_dome')
+        for k in range(6):
+            box(s, (0.004, 0.05, 0.062), (0, 0.06, 0), (0, k * 30, 0), m=MINE_DARK(), bev=0.0008, name=f'{name}_rib{k}')
+        cyl(s, 0.031, 0.012, (0, 0.03, 0), m=PAINT_RED(), seg=20, name=f'{name}_band', axis='Y')
+        for k in range(4):
+            box(s, (0.003, 0.04, 0.03), (0, -0.07, 0), (0, k * 45, 0), m=MINE_DARK(), bev=0.0008, name=f'{name}_fin{k}')
+        return s
+
+    def bomblet(parent, name='bl'):
+        """One bomblet: a small dark sphere with a yellow band and a stub of a streamer."""
+        b = empty(name, parent)
+        ball(b, 0.02, (0, 0, 0.02), m=MINE_DARK(), name=f'{name}_ball')
+        cyl(b, 0.0205, 0.006, (0, 0, 0.02), m=YELLOW(), seg=20, name=f'{name}_band', axis='Z')
+        cyl(b, 0.004, 0.012, (0, 0, 0.043), m=STEEL(), seg=8, name=f'{name}_fuze', axis='Z')
+        box(b, (0.016, 0.002, 0.03), (0.008, 0, 0.06), (0, 30, 0), m=PAINT_RED(), bev=0, name=f'{name}_streamer')
+        return b
+
+    def build_cluster_launcher(root):
+        """Over the rocket launcher's layout: a short, fat ribbed tube with a flared mouth showing the shell's nose, a blast
+        cone at the back, red bands, the sights on a rail on the left."""
+        cyl(root, 0.06, 0.5, (0, 0.17, 0.06), m=SHELL_TAN(), seg=28, bev=0.003, name='tube', axis='Y')
+        for i, y in enumerate((0.0, 0.1, 0.2, 0.3)):
+            cyl(root, 0.063, 0.016, (0, y, 0.06), m=MINE_DARK() if i % 2 else PAINT_RED(), seg=28, name=f'rib{i}', axis='Y')
+        cyl(root, 0.064, 0.07, (0, 0.45, 0.06), m=MINE_DARK(), r2=0.074, seg=28, bev=0.002, name='mouth_flare', axis='Y')
+        cyl(root, 0.057, 0.006, (0, 0.484, 0.06), m=BORE(), seg=28, name='mouth', axis='Y')
+        wh = empty('warhead', root)
+        ball(wh, 0.045, (0, 0.46, 0.06), (1, 0.7, 1), m=SHELL_TAN(), name='warhead_dome')
+        for k in range(6):
+            box(wh, (0.004, 0.028, 0.09), (0, 0.47, 0.06), (0, k * 30, 0), m=MINE_DARK(), bev=0.0008, name=f'warhead_rib{k}')
+        cyl(root, 0.062, 0.03, (0, -0.095, 0.06), m=MINE_DARK(), seg=28, bev=0.002, name='rear_collar', axis='Y')
+        cyl(root, 0.052, 0.004, (0, -0.111, 0.06), m=BORE(), seg=28, name='rear_mouth', axis='Y')
+        x = -0.09
+        for y in (0.17, 0.235):
+            box(root, (0.007, 0.008, 0.042), (x, y, 0.1), m=MINE_DARK(), bev=0.001, name=f'rail_post{y}')
+        box(root, (0.01, 0.1, 0.007), (x, 0.2, 0.124), m=MINE_DARK(), bev=0.001, name='sight_rail')
+        box(root, (0.03, 0.04, 0.012), (-0.072, 0.2, 0.1), m=MINE_DARK(), bev=0.002, name='sight_arm')
+        box(root, (0.014, 0.012, 0.012), (x, 0.16, 0.132), m=MINE_DARK(), bev=0.002, name='aperture_post')
+        M.torus(root, 0.0085, 0.0024, (x, 0.16, 0.148), (90, 0, 0), m=MINE_DARK(), seg=24, seg2=8, name='aperture')
+        box(root, (0.0035, 0.006, 0.026), (x, 0.245, 0.137), m=MINE_DARK(), bev=0.0005, name='front_post')
+        ball(root, 0.004, (0.07, 0.25, 0.09), m=glow('orange', 2.0), name='ready_light')
+        prism(root, [(-0.03, 0.02), (0.02, 0.02), (0.0, -0.09), (-0.045, -0.09)], 0.03, m=RUBBER(), bev=0.005, name='grip')
+        prism(root, [(0.2, 0.02), (0.24, 0.02), (0.23, -0.07), (0.2, -0.07)], 0.028, m=RUBBER(), bev=0.005, name='front_grip')
+        return {'muzzle': (0, 0.49, 0.06), 'rear': (x, 0.16, 0.148), 'sight': (x, 0.245, 0.15), 'glows': ['arm_glow_orange'], 'colour': 'orange', 'flash': 0.12}
+
+    def dyn_pickup(root):
+        for k, (x, y, a) in enumerate(((-0.03, 0.0, 8), (0.035, 0.01, -6), (0.0, 0.045, 80))):
+            b, _ = dynamite_bundle(empty(f'd{k}', root, (x, y, 0.031 + (0.06 if k == 2 else 0)), (90, 0, a)), lit=False, name=f'd{k}')
+        return root
+
+    WORLD.update({
+        'dynamite': {
+            'pickup': (dyn_pickup, 'pickup', (0, 0, 10), 34),
+            'flying0': (lambda r: dynamite_bundle(empty('f', r, (0, 0, -0.03)))[0], 'fly', (0, 70, 0), 0.42),
+            'flying1': (lambda r: dynamite_bundle(empty('f', r, (0, 0, -0.03)))[0], 'fly', (0, 160, 0), 0.42),
+        },
+        'proximity_mine': {
+            'pickup': (lambda r: (mine_disc(empty('a', r, (-0.035, 0, 0))), mine_disc(empty('b', r, (0.04, 0.01, 0), (0, 0, 40)))), 'pickup', (0, 0, 0), 30),
+            'rest0': (lambda r: mine_disc(r, on=False), 'pickup', (0, 0, 15), 22),
+            'rest1': (lambda r: mine_disc(r, on=True), 'pickup', (0, 0, 15), 22),
+            'flying': (lambda r: mine_disc(empty('f', r, (0, 0, -0.015))), 'fly', (60, 0, 20), 0.3),
+        },
+        'demolition_charge': {
+            'pickup': (lambda r: (charge_brick(empty('a', r, (0, -0.035, 0.03), (90, 0, 90))), charge_brick(empty('b', r, (0.01, 0.04, 0.03), (90, 0, 70)))),
+                       'pickup', (0, 0, 0), 30),
+            'rest0': (lambda r: charge_brick(empty('s', r, (0, 0, 0.03), (90, 0, 90)), on=False), 'pickup', (0, 0, 0), 22),
+            'rest1': (lambda r: charge_brick(empty('s', r, (0, 0, 0.03), (90, 0, 90)), on=True), 'pickup', (0, 0, 0), 22),
+            'flying': (lambda r: charge_brick(r), 'fly', (40, 0, 30), 0.3),
+        },
+        'vortex_charge': {
+            'pickup': (lambda r: (vortex_orb(empty('o', r, (0, 0, 0.042))), cyl(r, 0.04, 0.012, (0, 0, 0.006), m=VOID_TRIM(), seg=28, name='cradle', axis='Z')),
+                       'pickup', (0, 0, 0), 24),
+            'rest0': (lambda r: vortex_orb(empty('o', r, (0, 0, 0.042)), bright=0.6), 'pickup', (0, 0, 0), 18),
+            'rest1': (lambda r: vortex_orb(empty('o', r, (0, 0, 0.042)), bright=2.2, turn=40), 'pickup', (0, 0, 0), 18),
+            'flying0': (lambda r: vortex_orb(r), 'fly', (0, 0, 0), 0.22),
+            'flying1': (lambda r: vortex_orb(r, turn=45), 'fly', (0, 0, 0), 0.22),
+        },
+        'limpet_launcher': {
+            'rest0': (lambda r: limpet(empty('l', r, (0, 0, 0.026), (-90, 0, 0)), on=False), 'pickup', (0, 0, 0), 16),
+            'rest1': (lambda r: limpet(empty('l', r, (0, 0, 0.026), (-90, 0, 0)), on=True), 'pickup', (0, 0, 0), 16),
+            'flying': (lambda r: limpet(empty('l', r, rot=(0, 0, -90))), 'fly', (0, 0, 0), 0.2),
+        },
+        'cluster_launcher': {
+            'rest0': (lambda r: bomblet(r), 'pickup', (0, 0, 0), 20),
+            'flying': (lambda r: cluster_shell(empty('s', r, rot=(0, 0, -90))), 'fly', (0, 0, 20), 0.3),
+        },
+    })
+
     def render_flying(name, meta, build, rot, scale, thick=1.0):
         """A projectile seen from the side, flying right, drawn at a fixed scale (`scale` metres across)."""
         M.clear_scene()
@@ -2896,6 +3231,9 @@ def finish_main(args):
         by_pack.setdefault(ARMS[wid]['pack'], []).append(wid)
     sizes = {}
     for pack, members in by_pack.items():
+        # EX: a pack none of whose weapons was rendered this time is left exactly as it is (not rewritten).
+        if not any(w in ids for w in members):
+            continue
         folder = os.path.join(pack_root, pack)
         os.makedirs(folder, exist_ok=True)
         jpath = os.path.join(pack_root, f'{pack}.json')
@@ -2975,6 +3313,15 @@ def finish_main(args):
                 extra['quiet'] = True
             if spec.get('underwater'):
                 extra['underwater'] = True
+            # EX: an explosive's block, with its own pictures: in flight (drawn a little bigger than life, as the pickups
+            # are, so a thrown charge reads at a distance) and laid or stuck (rest0, rest1: its light off and on).
+            if spec.get('explosive'):
+                exb = dict(spec['explosive'])
+                if flying:
+                    rest = sorted(k for k in proj if k.startswith('rest'))
+                    exb['sprite'] = {'flying': proj['flying'], **({'rest': [proj[k] for k in rest]} if rest else {}),
+                                     'size': round(proj['size'] * spec.get('fly_boost', 1.8), 3)}
+                extra['explosive'] = exb
             st = STYLES.get(spec['style'], {})
             doc['weapons'][wid] = {
                 'name': spec['name'], 'base': spec['base'], 'group': spec['group'], 'packs': spec['packs'], 'tags': spec['tags'],

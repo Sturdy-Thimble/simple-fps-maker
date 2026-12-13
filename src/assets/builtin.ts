@@ -225,7 +225,18 @@ function packPickup(id: string): SpriteInfo | undefined {
   const m = /^thrown_(.+)_(\d+|rest|stuck)$/.exec(id);
   const pr = m ? getPackWeapon(m[1])?.projectile : undefined;
   const url = pr && m ? (m[2] === 'rest' ? pr.rest : m[2] === 'stuck' ? pr.stuck : pr.flying[Number(m[2])]) : undefined;
-  return url ? { id, name: id, kind: 'effect', url, box: [0, 0, 64, 64] } : undefined;
+  if (url) return { id, name: id, kind: 'effect', url, box: [0, 0, 64, 64] };
+  // EX: an explosive's own pictures: charge_<id>_f0… in flight, charge_<id>_r0… laid or stuck (src/assets/explosive.ts).
+  const c = /^charge_(.+)_([fr])(\d+)$/.exec(id);
+  const sp = c ? getPackWeapon(c[1])?.explosive?.sprite : undefined;
+  const curl = sp && c ? (c[2] === 'f' ? sp.flying : (sp.rest ?? []))[Number(c[3])] : undefined;
+  return curl ? { id, name: id, kind: 'effect', url: curl, box: [0, 0, 64, 64] } : undefined;
+}
+
+/** EX: an explosive weapon's own pictures as sprite ids (in flight, then laid or stuck); none when it has none. */
+export function chargeSprites(id: string): { flying: string[]; rest: string[] } {
+  const sp = getPackWeapon(id)?.explosive?.sprite;
+  return { flying: sp ? sp.flying.map((_, i) => `charge_${id}_f${i}`) : [], rest: sp?.rest ? sp.rest.map((_, i) => `charge_${id}_r${i}`) : [] };
 }
 
 /** Every world picture (pickup, what it throws) one pack weapon needs, as sprite ids. */
@@ -237,6 +248,7 @@ export function packWeaponSprites(id: string): string[] {
     `weapon_${id}`,
     ...(w.ammo ? [`ammo_${w.ammo}`] : []),
     ...(pr ? [...pr.flying.map((_, i) => `thrown_${id}_${i}`), ...(pr.rest ? [`thrown_${id}_rest`] : []), ...(pr.stuck ? [`thrown_${id}_stuck`] : [])] : []),
+    ...Object.values(chargeSprites(id)).flat(),
   ];
 }
 

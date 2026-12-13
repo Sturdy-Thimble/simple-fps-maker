@@ -42,6 +42,8 @@ export function weaponCategory(id: string): WeaponCategory {
   const w = getPackWeapon(id);
   if (!w) return BY_BASE[id] ?? 'rifle';
   if (w.kind === 'melee') return 'melee';
+  // EX: every weapon with an explosive block is an explosive (a vortex charge built on the plasma gun too).
+  if (w.explosive) return 'explosive';
   if (w.group === 'Machine guns' || w.base === 'minigun') return 'mg';
   return BY_BASE[w.base] ?? 'rifle';
 }

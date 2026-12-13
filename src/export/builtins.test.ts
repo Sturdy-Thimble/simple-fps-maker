@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_SPRITES, BUILTIN_TEXTURES, WEAPON_FRAMES, enemySheetUrl } from '../assets/builtin';
 import { getCreature, getProp } from '../assets/library';
+import { getPackWeapon, packWeaponUrls } from '../assets/weaponPacks';
 import { LEFT_OUT_URL } from '../assets/leftOut';
 import { DEFAULT_TEXTURES, createFloor, createLevel, createProject } from '../project/defaults';
 import { newDialogue, newLine } from '../project/dialogue';
@@ -171,6 +172,22 @@ describe('usedBuiltins (GEN-7)', () => {
     const off = usedBuiltins(p);
     expect(off.creatures.size).toBe(0);
     expect(off.fighters).toBe(false);
+  });
+});
+
+describe('EX: an exported game keeps its explosives’ own pictures', () => {
+  it('a placed explosive keeps its first-person frames, pickup and its pictures in flight and laid; one not used leaves them out', () => {
+    const ids = ['dynamite', 'proximity_mine', 'demolition_charge', 'vortex_charge', 'limpet_launcher', 'cluster_launcher'];
+    const urls = (w: string) => packWeaponUrls(getPackWeapon(w)!);
+    for (const w of ids) expect(getPackWeapon(w)!.explosive!.sprite!.flying.length, w).toBeGreaterThan(0);
+    const p = bare('Boom');
+    p.levels[0].floors[0].things.push(...ids.map((w) => thing(`weapon_${w}`)));
+    const unused = unusedPictures(p);
+    for (const w of ids) for (const url of urls(w)) expect(unused.has(url), `${w}: ${url.slice(0, 40)}`).toBe(false);
+    for (const w of ids) expect(usedBuiltins(p).weapons.has(w as never), w).toBe(true);
+    // Not placed, not given: left out of the export.
+    const none = unusedPictures(bare('Quiet'));
+    for (const w of ids) for (const url of getPackWeapon(w)!.explosive!.sprite!.flying) expect(none.has(url), w).toBe(true);
   });
 });
 
