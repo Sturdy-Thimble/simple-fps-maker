@@ -10,7 +10,9 @@ import { DEFAULT_POWERS, POWERS } from '../project/powers';
 import { LIMITS, normalizeRules } from '../project/rules';
 import { emptyStory } from '../project/story';
 import type { Floor, GameSettings, Level, ThingType } from '../project/types';
+import { DEFAULT_MULTIPLAYER } from '../project/multiplayer';
 import type { Game, PlayerCarry } from './game';
+import type { MatchSetup, RosterEntry } from './match';
 
 const LOOK = { wall: 'wall_concrete', floor: 'floor_concrete', ceiling: 'ceil_panels' };
 
@@ -150,6 +152,36 @@ describe('the health cap in the game', () => {
     });
     expect(carried.state().health).toBe(133);
     expect(carried.state().armor).toBe(50);
+  });
+
+  it('a bot in co-op: Mega health with an "Up to" of 200 takes it to 133 at most; a Horde-style refill is 133 too', () => {
+    const roster: RosterEntry[] = [
+      { slot: 0, name: 'Me', color: 0, team: -1, bot: false },
+      { slot: 1, name: 'Bot', color: 1, team: -1, bot: true },
+    ];
+    const m: MatchSetup = {
+      mode: 'coop',
+      role: 'host',
+      online: false,
+      localSlot: 0,
+      roster,
+      settings: { ...structuredClone(DEFAULT_MULTIPLAYER), enabled: true },
+    };
+    const s: GameSettings = { ...defaultSettings('', 'x') };
+    s.powerups = { ...s.powerups, mega: { seconds: 0, amount: 200, max: 200 } };
+    const g = headlessGame(hall('power_mega'), { match: m, settings: s, story: emptyStory() });
+    g.simulate({}, 0.2);
+    const bot = g.fighters.find((f) => f.kind === 'bot')!;
+    expect(bot).toBeTruthy();
+    bot.health = 50;
+    bot.p.x = 10.5;
+    bot.p.y = 5.5;
+    g.simulate({}, 0.05);
+    expect(g.state().pickups.find((p) => Math.floor(p.x) === 10)?.taken).toBe(true);
+    expect(bot.health).toBe(133);
+    // The player's own health in co-op is held the same way.
+    g.setCondition(300);
+    expect(g.state().health).toBe(133);
   });
 
   it('a quick save holding more than 133 (an older save) loads at 133', () => {
