@@ -2140,12 +2140,33 @@ export function populate(i: PopulateInput): Placed {
     const want = RULES.ammoRange[0] * (ammoShareFor(i.mode, i.difficulty) / RULES.ammoShare) * stats.enemyHealth * 1.05;
     // (The smallest pickup: the least over the minimum, never a flood.)
     const k = ammoKinds[0];
+    // First with the gap kept, in every area in turn.
     for (const a of [...mainOrder, ...supplyAreas]) {
       if (stats.ammoDamage >= want) break;
       const here = byDist(spots(a.id), entryOf(a.id));
-      for (let p = takeSpot(here) ?? here.shift(); p && stats.ammoDamage < want; p = takeSpot(here) ?? here.shift())
-        if (putSupply(`ammo_${k.t}`, p)) stats.ammoDamage += k.d;
+      for (let p = takeSpot(here); p && stats.ammoDamage < want; p = takeSpot(here)) if (putSupply(`ammo_${k.t}`, p)) stats.ammoDamage += k.d;
     }
+    // EX-10: still short (no spot keeps the gap: Insane's 12 cells), one at a time in each room of the way on in turn
+    // (then the others), each as far from every other supply as it can be. Before, the rest went side by side at the
+    // first room's way in (five boxes in a row), so Insane's supplies could lie closer together than Hard's.
+    const supplies = () => f.things.filter((t) => /^(ammo_|pickup_|weapon_)/.test(t.type));
+    for (const list of [mainOrder, supplyAreas])
+      for (let round = 0; stats.ammoDamage < want && round < 40; round++) {
+        let placed = false;
+        for (const a of list) {
+          if (stats.ammoDamage >= want) break;
+          const near = supplies();
+          const room = (p: CellPos) => Math.min(Infinity, ...near.map((t) => Math.hypot(t.x - p.x - 0.5, t.y - p.y - 0.5)));
+          const best = spots(a.id)
+            .map((p) => ({ p, d: room(p) }))
+            .sort((x, y) => y.d - x.d || x.p.y - y.p.y || x.p.x - y.p.x)[0];
+          if (best && putSupply(`ammo_${k.t}`, best.p)) {
+            stats.ammoDamage += k.d;
+            placed = true;
+          }
+        }
+        if (!placed) break;
+      }
   }
   // LVX (owner's level-design brief: a dead end has a reason to go there; floors above are never left empty): a room off
   // the way on with only one way in that still holds nothing worth finding gets one small reward at its far end

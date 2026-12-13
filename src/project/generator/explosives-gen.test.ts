@@ -128,3 +128,17 @@ describe('BD-12: the ammunition a map counts for its explosives (populate.ts rou
     expect(bad).toEqual([]);
   }, 300_000);
 });
+
+describe('EX-10: the last ammunition a map needs is spread out, not stacked at one way in (populate.ts, the LVL top-up)', () => {
+  it('co-op Insane, military MNPQ-RSTU (its multi-rocket launcher needs many boxes of 3 rockets): no two boxes side by side', () => {
+    const r = generateMap({ mode: 'coop', size: 'medium', difficulty: 'insane', code: 'MNPQ-RSTU', theme: 'military', complexity: 3, music: false });
+    expect(r.ok, r.check.failures.join(' | ')).toBe(true);
+    const ammo = r.level.floors[0].things.filter((t) => t.type.startsWith('ammo_'));
+    expect(ammo.length).toBeGreaterThan(3);
+    // Before: five boxes of rockets in a row, 1 cell apart, at the first room's way in.
+    for (const t of ammo) {
+      const gap = Math.min(...ammo.filter((u) => u !== t).map((u) => Math.hypot(u.x - t.x, u.y - t.y)));
+      expect(gap, `${t.type} at ${t.x}, ${t.y}`).toBeGreaterThan(3);
+    }
+  }, 60_000);
+});
