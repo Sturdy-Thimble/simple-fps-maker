@@ -100,6 +100,8 @@ export function defaultSettings(title: string, startLevelId: string): GameSettin
     export: defaultExportSettings(title),
     // CKRT: new games come back from dying with enough to go on (older projects: off until switched on).
     preventResourceSoftlocks: true,
+    // BD (owner, 2026-12-12): in new games a door opened stays open (older projects: they close by themselves until switched on).
+    doorsStayOpen: true,
   };
 }
 

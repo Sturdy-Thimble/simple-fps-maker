@@ -22,12 +22,13 @@
 import { decorationProps } from '../../assets/builtin';
 import type { Rng } from '../../music/rng';
 import { placeThing, wallSides } from '../ops';
-import { bodyReaches, furnishRoom, getRoomPreset, solidRadius } from '../presets';
+import { bodyReaches, furnishLayout, getRoomPreset, solidRadius } from '../presets';
 import { OPEN, type Floor, type Thing } from '../types';
 import type { Built } from './geometry';
 import { badFoeCell, START_NEAR } from './enemyCheck';
 import { placeKindById } from './places';
 import type { Area, Plan } from './plan';
+import { roomDoorTexture } from './roomDoors';
 import { insideOf, type StoreyPart } from './storeys';
 
 /** What a floor of a building is for: its name and the room styles its rooms take (the first for its biggest). */
@@ -85,9 +86,15 @@ const IDENTITIES: Readonly<Record<string, Identity>> = {
     ],
     top: { name: 'Top flats and plant room', rooms: ['apartment', 'maintenance', 'generator'] },
   },
+  // BD (owner, 2026-12-12: "add hotel style ones too at 4-5 floors"): a working hotel. Floors of guest rooms behind their
+  // doors, housekeeping's linen room on the second, and the suites with the bar and restaurant at the top.
   hotel: {
-    floors: [{ name: 'Guest rooms', rooms: ['hotel_room', 'hotel_room', 'bathroom', 'storage'] }],
-    top: { name: 'Suites and offices', rooms: ['hotel_room', 'office', 'server'] },
+    floors: [
+      { name: 'Guest rooms', rooms: ['guest_room', 'guest_room', 'bathroom', 'guest_room'] },
+      { name: 'Guest rooms and housekeeping', rooms: ['guest_room', 'housekeeping', 'guest_room', 'bathroom'] },
+      { name: 'Guest rooms', rooms: ['guest_room', 'guest_room', 'storage', 'guest_room'] },
+    ],
+    top: { name: 'Suites, bar and restaurant', rooms: ['hotel_bar', 'suite', 'restaurant', 'suite'] },
   },
   hospital: HOSPITAL,
   city_hospital: HOSPITAL,
@@ -110,6 +117,19 @@ const IDENTITIES: Readonly<Record<string, Identity>> = {
   research_park: RESEARCH,
   lab: RESEARCH,
 };
+
+/**
+ * BD: the ground floor of a building made as a structure takes the style its upper floors use for the same room (a
+ * working hotel's guest rooms, not the haunted Hotel room). Only structure maps: every other map keeps its rooms.
+ */
+const GROUND_STYLE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  hotel: { hotel_room: 'guest_room' },
+};
+
+/** The room style a building's ground-floor room takes (its place's own style when there is no swap). */
+export function groundStyleOf(placeId: string | undefined, style: string): string {
+  return (placeId && GROUND_STYLE[placeId]?.[style]) || style;
+}
 
 /** Room styles that exist (an identity never names one the editor does not have). */
 const real = (ids: readonly string[]) => ids.filter((id) => !!getRoomPreset(id));
@@ -230,6 +250,12 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
           else if (inRoom && c.kind === 'floor')
             cells[m] = { ...c, floor: c.floor === OPEN ? OPEN : ps.floor, ceiling: ps.ceiling, wall: ps.wall, light: Math.round((c.light + ps.light) / 2) };
         }
+      // BD: its doors (wings.ts put them in its walls) look like what the room is now: a hotel door, an office door…
+      for (const d of p.doors ?? []) {
+        const c = cells[d];
+        if (c?.door && !c.door.key && !c.door.remote)
+          cells[d] = { ...c, door: { ...c.door, texture: roomDoorTexture(style, built.zoneLooks[built.lookOf[a.id]]?.kit.doors.plain ?? c.door.texture) } };
+      }
       f = { ...f, cells };
       // Its furniture, kept off its ways: the landing and doorways, and the walk between them.
       const mine = roomCells(a, f);
@@ -256,17 +282,17 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
       const share = Math.round((left * mine.length) / allCells) + (n === 0 ? 1 : 0);
       const cap = Math.min(ROOM_CAP, Math.max(mine.length >= 12 ? 1 : 0, share));
       if (cap <= 0 || left <= 0) return;
-      const before = new Set(f.things.map((t) => t.id));
       const taken = thingAt(f);
-      const made = furnishRoom(f, a.rect, style);
-      const added = made.things.filter((t) => !before.has(t.id));
+      // (BD: by the style's layout, the most telling piece first: a bed with its chest of drawers and lamp before the
+      // wardrobe, desks and chairs before the copier; a style with no layout its middle piece and corners first.)
+      const added = furnishLayout(f, a.rect, style, { avoid: lane, cap: Math.min(cap, left) }).placed;
       const ok = (t: Thing) => {
         const n = Math.floor(t.y) * W + Math.floor(t.x);
         if (!mineSet.has(n) || lane.has(n) || taken.has(n)) return false;
         const rad = solidRadius(t);
         return rad <= 0 || ![...lane].some((m) => bodyReaches(t.x, t.y, rad, { x: m % W, y: Math.floor(m / W) }));
       };
-      // (The middle piece and the corners first: what the room is; then its edge pieces.)
+      // (The most telling pieces first: what the room is; then the rest.)
       const keep = added.filter(ok).slice(0, Math.min(cap, left));
       const keepIds = new Set(keep.map((t) => t.id));
       f = { ...f, things: [...f.things, ...added.filter((t) => keepIds.has(t.id))] };

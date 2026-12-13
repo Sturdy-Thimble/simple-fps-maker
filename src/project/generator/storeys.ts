@@ -52,6 +52,8 @@ export interface StoreyPart {
   keep: number[];
   /** Feet height of its floor above the map's ground level (height steps). */
   z: number;
+  /** BD: door cells (y * width + x) in this room's walls on its floor (a Single building's rooms: wings.ts); absent: none. */
+  doors?: number[];
   /**
    * The flight of stairs that reaches it (none for a floor reached by a bridge): cells (y * width + x) on the floor
    * below it, along the flight's wall side, from the cell at its foot over its five steps to the landing on this part.

@@ -883,6 +883,13 @@ export interface GameSettings {
    * best one carried) without putting the gun away. Missing: on. false: off (and no melee weapon is added at the start).
    */
   quickMelee?: boolean;
+  /**
+   * BD (owner, 2026-12-12: "when you open doors they stay open"): an ordinary door a player, a bot or an enemy opens
+   * stays open instead of closing by itself after a few seconds (a key door too, once unlocked). Doors worked by a
+   * switch or a button still open and close by it, and a map's events still shut the doors they shut. On for new
+   * projects; missing (every project saved before it): off, doors close by themselves as before.
+   */
+  doorsStayOpen?: boolean;
 }
 
 /** How the player comes back to a checkpoint after dying alone (GameSettings.checkpointRespawn). */

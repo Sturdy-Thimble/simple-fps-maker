@@ -17,6 +17,11 @@ export const paintballOn = (s: Pick<GameSettings, 'paintball'>): boolean => s.pa
 export const reloadingOn = (s: Pick<GameSettings, 'reloading'>): boolean => s.reloading !== false;
 /** Quick Melee (missing: on). */
 export const quickMeleeOn = (s: Pick<GameSettings, 'quickMelee'>): boolean => s.quickMelee !== false;
+/**
+ * BD (owner, 2026-12-12): a door opened by hand (a player, a bot or an enemy) stays open (missing: off, as every older
+ * project played; new projects store it on). Doors worked by a switch or button, and those a map's events shut, still close.
+ */
+export const doorsStayOpenOn = (s: Pick<GameSettings, 'doorsStayOpen'>): boolean => s.doorsStayOpen === true;
 
 /** The weapon Quick Melee falls back on when the player carries no close-up weapon. */
 export const FALLBACK_MELEE: WeaponId = 'knife';
@@ -121,7 +126,7 @@ export function withPreset(s: GameSettings, id: GameModePreset): GameSettings {
 }
 
 /** A switch rule, stored only when it differs from how a project without it plays (the loader keeps the same). */
-export type SwitchRule = 'gore' | 'paintball' | 'reloading' | 'quickMelee' | 'viewKick' | 'stuckHelp' | 'preventResourceSoftlocks';
+export type SwitchRule = 'gore' | 'paintball' | 'reloading' | 'quickMelee' | 'viewKick' | 'stuckHelp' | 'preventResourceSoftlocks' | 'doorsStayOpen';
 /** What each switch rule is when it is missing. */
 const MISSING: Record<SwitchRule, boolean> = {
   gore: true,
@@ -131,6 +136,7 @@ const MISSING: Record<SwitchRule, boolean> = {
   viewKick: true,
   stuckHelp: true,
   preventResourceSoftlocks: false,
+  doorsStayOpen: false,
 };
 export function withRule(s: GameSettings, rule: SwitchRule, on: boolean): GameSettings {
   const out = { ...s } as GameSettings & Record<SwitchRule, boolean | undefined>;

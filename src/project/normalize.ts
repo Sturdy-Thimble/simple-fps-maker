@@ -651,6 +651,8 @@ export function normalizeProject(raw: unknown): NormalizeResult {
       ...(settingsRaw.paintball === true ? { paintball: true } : {}),
       ...(settingsRaw.reloading === false ? { reloading: false } : {}),
       ...(settingsRaw.quickMelee === false ? { quickMelee: false } : {}),
+      // BD: doors stay open: kept only when on (missing: a project saved before it, whose doors close as before).
+      ...(settingsRaw.doorsStayOpen === true ? { doorsStayOpen: true } : {}),
       // Environmental audio: kept only what the creator set (missing: all automatic, as projects saved before it).
       ...((a) => (a ? { audio: a } : {}))(normalizeAudioSettings(settingsRaw.audio)),
     },

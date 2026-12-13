@@ -20,8 +20,11 @@
  * Tall rooms (halls of 16 steps and more) and the boss room keep their height: the building has its halls.
  */
 import { createFloor, EMPTY_CELL } from '../defaults';
+import { doorAxis, placeDoor } from '../ops';
+import { buildSpace, cellSpan, reachableSpans } from '../space';
 import { FLOOR_SPACING, OPEN, SKY, type Cell, type Floor } from '../types';
 import type { Area } from './plan';
+import { roomDoorTexture } from './roomDoors';
 import {
   baseOf,
   cellOfArea,
@@ -49,6 +52,8 @@ const N4: readonly [number, number][] = [
   [0, 1],
   [0, -1],
 ];
+
+const N8: readonly [number, number][] = [...N4, [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 /** A room's height: its tallest ceiling inside (halls of 16 and more keep their height). */
 const TALL = 16;
@@ -211,9 +216,12 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
   const key = (k: number, a: number) => `${k}:${a}`;
   /** Doorway and corridor cells made on each floor (kept clear of furniture). */
   const ways: number[][] = [[]];
+  /** BD: the ways made on each floor (where their doors go). */
+  const joinsAt: Join[][] = [[]];
   const floorFor = (k: number) => {
     while (stack.length <= k) stack.push(createFloor(W, H, stack.length * FLOOR_SPACING, floorName(stack.length)));
     while (ways.length <= k) ways.push([]);
+    while (joinsAt.length <= k) joinsAt.push([]);
   };
 
   const lookCell = (a: Area): Cell => {
@@ -433,6 +441,7 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
             parts.push({ floor: k, area: to, over: null, kind: 'wing', cells: [], keep: [], z: k * FLOOR_SPACING });
           }
           ways[k].push(...j.cells);
+          joinsAt[k].push(j);
           mineWays.push(...j.cells);
           used.add(j);
           done.add(to);
@@ -451,13 +460,112 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
         stack.splice(0, stack.length, ...after);
         base = v;
         ways[k].push(...j.cells);
+        joinsAt[k].push(j);
         mineWays.push(...j.cells);
         used.add(j);
       }
     }
   }
+  if (!parts.length || !base) {
+    if (tr) tr.push(...notes.slice(0, 200));
+    return null;
+  }
+
+  // 4b. BD (owner, 2026-12-12: "these buildings and other rooms have doors you can open and explore"): where a way on a
+  // floor above comes into a room, a plain door in the doorway: one per way, in the room no stairs come up into or go
+  // up from first (the smaller first), else in the stair room's doorway when it is clear of the landing and the stairs;
+  // and a second at the way's other end when the way is a corridor and that room is no stair room. A wall either side,
+  // as a door needs (a wider doorway is narrowed to one cell there). Never on stairs, a landing or the stairwell. Doors
+  // count as open for every reach check; a floor's doors are kept only when every place the player could walk to before
+  // is still reached.
+  const doorsAt = new Map<StoreyPart, number[]>();
+  for (let k = 1; k < stack.length; k++) {
+    const here = parts.filter((p) => p.floor === k);
+    const partOf = new Map(here.map((p) => [p.area, p]));
+    const stairRooms = new Set(parts.filter((p) => (p.floor === k || p.floor === k + 1) && p.flight?.length).map((p) => p.area));
+    // (Never on a landing, nor on the stairs up from this floor.)
+    const off = new Set<number>(parts.flatMap((p) => (p.floor === k ? p.keep : p.floor === k + 1 ? (p.flight ?? []) : [])));
+    const cells = stack[k].cells.slice();
+    const made: { part: StoreyPart; cell: number }[] = [];
+    const narrowed: number[] = [];
+    for (const j of joinsAt[k] ?? []) {
+      const others = new Set((joinsAt[k] ?? []).filter((o) => o !== j).flatMap((o) => o.cells));
+      // (A room the stairs come up into or go up from is the floor's hall: its doorways get a door only when the other
+      // room cannot have it, and never beside its landing or stairs.)
+      const rooms = [plan.areas[j.a], plan.areas[j.b]]
+        .filter((X) => partOf.has(X.id))
+        .sort((p, q) => Number(stairRooms.has(p.id)) - Number(stairRooms.has(q.id)) || p.rect.w * p.rect.h - q.rect.w * q.rect.h || p.id - q.id);
+      let first = -1;
+      for (const X of rooms) {
+        // (A second door at the way's other end only into a room that is no hall, and a corridor's length away.)
+        if (first >= 0 && (stairRooms.has(X.id) || j.cells.length < 3)) break;
+        const r = insideOf(X);
+        const onWall = (n: number) => {
+          const x = n % W;
+          const y = (n - x) / W;
+          return x >= X.rect.x && x < X.rect.x + X.rect.w && y >= X.rect.y && y < X.rect.y + X.rect.h && (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1);
+        };
+        const entry = j.cells.filter((n) => onWall(n) && N4.some(([dx, dy]) => inside(X, n + dy * W + dx)));
+        if (!entry.length) continue;
+        // (One wall line: a row (the door is walked through north-south) or a column.)
+        const row = entry.every((n) => Math.floor(n / W) === Math.floor(entry[0] / W));
+        const col = entry.every((n) => n % W === entry[0] % W);
+        if (!row && !col) continue;
+        const line = [...entry].sort((p, q) => p - q);
+        const d = line[Math.floor((line.length - 1) / 2)];
+        const walls = line.filter((n) => n !== d);
+        const byStairs = [d, ...walls].some((n) => N8.some(([dx, dy]) => off.has(n + dy * W + dx)));
+        if (off.has(d) || byStairs || walls.some((n) => off.has(n) || others.has(n) || made.some((m) => m.cell === n))) continue;
+        if (first >= 0 && Math.abs((first % W) - (d % W)) + Math.abs(Math.floor(first / W) - Math.floor(d / W)) < 3) continue;
+        const dc = cells[d];
+        if (dc.kind !== 'floor' || dc.floor === OPEN || dc.stairs !== undefined || dc.door) continue;
+        // (Walked through: open floor on both sides of it, level, no stairs and no opening.)
+        const across = row ? [d - W, d + W] : [d - 1, d + 1];
+        if (across.some((n) => cells[n]?.kind !== 'floor' || cells[n].floor === OPEN || cells[n].stairs !== undefined || cells[n].floorHeight !== dc.floorHeight))
+          continue;
+        const trial = cells.slice();
+        for (const n of walls) trial[n] = wallOf(X);
+        const fl = placeDoor({ ...stack[k], cells: trial }, { x: d % W, y: Math.floor(d / W) }, {
+          key: null,
+          texture: roomDoorTexture(built.looks[X.id]?.preset, built.zoneLooks[built.lookOf[X.id]]?.kit.doors.plain ?? 'door_metal'),
+        });
+        if (!fl.cells[d].door || doorAxis(fl, { x: d % W, y: Math.floor(d / W) }) !== (row ? 'y' : 'x')) continue;
+        for (let n = 0; n < cells.length; n++) cells[n] = fl.cells[n];
+        narrowed.push(...walls);
+        made.push({ part: partOf.get(X.id)!, cell: d });
+        if (first >= 0) break;
+        first = d;
+      }
+    }
+    if (!made.length) continue;
+    const after = stack.map((f, m) => (m === k ? { ...f, cells } : f));
+    // (Every place the player could walk to before is still reached, but the cells closed up beside the doors.)
+    const s1 = buildSpace({ ...shell, floors: after });
+    const sx = startCell % W;
+    const st = cellSpan(s1, 0, sx, (startCell - sx) / W);
+    const fwd = st < 0 ? new Uint8Array(s1.spanCount) : reachableSpans(s1, st);
+    const gone = new Set(narrowed);
+    let lost = '';
+    for (let f = 0; f < after.length && !lost; f++)
+      for (let n = 0; n < W * H && !lost; n++) {
+        if (f === k && gone.has(n)) continue;
+        const c = base.floors[f]?.cells[n];
+        if (!c || c.kind !== 'floor' || (f > 0 && c.floor === OPEN)) continue;
+        const p0 = cellSpan(base.space, f, n % W, Math.floor(n / W));
+        if (p0 < 0 || !base.reach[p0]) continue;
+        const p1 = cellSpan(s1, f, n % W, Math.floor(n / W));
+        if (p1 < 0 || !fwd[p1]) lost = `(${n % W}, ${Math.floor(n / W)}) on floor ${f + 1} could no longer be reached`;
+      }
+    if (lost) {
+      notes.push(`The doors on floor ${k + 1} were left out: ${lost}.`);
+      continue;
+    }
+    stack.splice(0, stack.length, ...after);
+    base = { floors: after, space: s1, reach: fwd };
+    for (const m of made) doorsAt.set(m.part, [...(doorsAt.get(m.part) ?? []), m.cell]);
+  }
+  for (const [p, list] of doorsAt) p.doors = list;
   if (tr) tr.push(...notes.slice(0, 200));
-  if (!parts.length || !base) return null;
 
   // 5. Each part's cells (its floor as it stands now) and what to keep clear: its landing, and the cells inside its
   // doorways (the way through a room stays open).

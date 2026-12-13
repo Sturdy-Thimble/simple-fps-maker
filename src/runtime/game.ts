@@ -188,6 +188,7 @@ import { assistFor, controllerOf } from '../project/controller';
 import { nextGoal as solverNextGoal } from '../project/playable/nextGoal';
 import { FALLBACK_MELEE, goreOn, meleeFor, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
 import { dualCadence, falloffDefault, hitsPerShot } from '../project/weaponMeta';
+import { doorsStayOpenOn } from '../project/gameMode';
 
 const TICK = PHYSICS_TICK;
 const RAIN_DROPS = 1400;
@@ -195,6 +196,12 @@ const TURN_SPEED = 2.4; // radians per second for keyboard turning
 const PITCH_SPEED = 1.5; // radians per second for looking up and down with the keyboard
 const DOOR_SPEED = 1.6; // fraction of the door per second
 const DOOR_WAIT = 4; // seconds a door stays open
+/**
+ * BD (owner, 2026-12-12: "when you open doors they stay open"): the wait of a door opened by hand while the game's
+ * Doors stay open rule is on. It is never counted down (the door stays open), and a save keeps it as it is (no new
+ * field). A switch, a button's timer, a map's event or a restart still shut the door as before.
+ */
+const DOOR_STAYS = -1e6;
 const BUTTON_WAIT = 6; // seconds a door opened by a button stays open
 const MAX_HEALTH = 100;
 /** How close (map units) the player must step to a teleporter to use it. */
@@ -3000,7 +3007,7 @@ export class Game {
     let moved = false;
     if (this.runsWorld)
       for (const d of this.doors) {
-        if (d.target === 1 && d.open >= 1 && !d.held) {
+        if (d.target === 1 && d.open >= 1 && !d.held && d.wait > DOOR_STAYS) {
           d.wait -= dt;
           if (d.wait <= 0 && !this.someoneUnder(d)) d.target = 0;
         }
@@ -4370,7 +4377,7 @@ export class Game {
         for (const d of game.doorsByColumn.get(column) ?? []) {
           if (d.key || d.remote || d.target === 1) continue;
           d.target = 1;
-          d.wait = DOOR_WAIT;
+          d.wait = game.doorWait();
         }
       },
       columnAt: (x, y) => columnIndex(game.space, Math.floor(x), Math.floor(y)),
@@ -4466,6 +4473,11 @@ export class Game {
   private helpReaches(x: number, y: number, z: number, bottom: number, top: number): boolean {
     if (z >= bottom && z <= top) return true;
     return this.pointAt(x, y, z) !== 'solid' && this.openBetween(x, y, z, z < bottom ? bottom : top);
+  }
+
+  /** BD: how long a door opened by hand stays open: for good with the Doors stay open rule, else DOOR_WAIT seconds. */
+  private doorWait(): number {
+    return doorsStayOpenOn(this.settings) ? DOOR_STAYS : DOOR_WAIT;
   }
 
   private someoneUnder(d: DoorState): boolean {
@@ -4725,7 +4737,7 @@ export class Game {
     }
     if (d.key && d.target === 0 && d.open === 0) say(`Opened with the ${d.key} key.`);
     d.target = 1;
-    d.wait = DOOR_WAIT;
+    d.wait = this.doorWait();
   }
 
   private useSwitch(s: SwitchState, say: (text: string) => void = this.onMessage, startedEvent = false): void {
@@ -4735,7 +4747,8 @@ export class Game {
       this.play('button');
       for (const d of s.doors) {
         d.target = 1;
-        d.wait = Math.max(d.wait, BUTTON_WAIT);
+        // (BD: a door already opened by hand that stays open stays so; else the button's few seconds, as before.)
+        if (d.wait > DOOR_STAYS) d.wait = Math.max(d.wait, BUTTON_WAIT);
       }
       for (const l of s.lifts) startLift(l, (q, next) => this.liftSqueezes(q, next));
     } else {
@@ -9574,7 +9587,7 @@ export class Game {
         for (const d of game.doorsByColumn.get(columnIndex(game.space, Math.floor(x), Math.floor(y))) ?? []) {
           if (d.remote || (d.key && !game.keys.has(d.key)) || d.target === 1) continue;
           d.target = 1;
-          d.wait = DOOR_WAIT;
+          d.wait = game.doorWait();
         }
       },
       items: () => {

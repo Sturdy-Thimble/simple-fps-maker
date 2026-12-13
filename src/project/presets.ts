@@ -11,7 +11,7 @@
 import { decorationProps, decorationSize } from '../assets/builtin';
 import { getProp } from '../assets/library';
 import { createRoom, placeThing, updateCells, MIN_ROOM_SIZE, type RoomOptions } from './ops';
-import { MIN_HEIGHT, OPEN, PLAYER_HEIGHT, SKY, type CellPos, type Floor, type LightFx, type Rect, type Thing, type WaterColor } from './types';
+import { MAX_STEP_UP, MIN_HEIGHT, OPEN, PLAYER_HEIGHT, SKY, type CellPos, type Floor, type LightFx, type Rect, type Thing, type WaterColor } from './types';
 
 /** The groups the room styles are listed under, in order. */
 export const ROOM_PRESET_GROUPS = [
@@ -146,6 +146,63 @@ export const ROOM_PRESETS: readonly RoomPreset[] = [
     edge: ['sofa', 'armchair', 'tv_flat', 'dresser', 'rug'],
     gap: 3,
     middle: 'coffee_table',
+  },
+  // BD (owner, 2026-12-12: "add hotel style ones too"): a working hotel's rooms (the haunted Hotel room stays in its group).
+  {
+    id: 'guest_room',
+    name: 'Hotel guest room',
+    group: 'Modern',
+    description: 'A made bed with a chest of drawers and a lamp beside it, a wardrobe, a television and a writing desk on soft carpet.',
+    wall: 'wall_plaster',
+    floor: 'floor_carpet',
+    ceiling: 'ceil_plaster',
+    light: 65,
+    corners: ['deco_lamp', 'wardrobe', 'deco_plant'],
+    edge: ['bed_single', 'dresser', 'tv_flat', 'desk_wood', 'armchair'],
+    gap: 3,
+    middle: 'rug',
+  },
+  {
+    id: 'suite',
+    name: 'Hotel suite',
+    group: 'Modern',
+    description: 'The best rooms: a big bed, a sofa and armchair round a coffee table, a television, a wardrobe, paintings and plants.',
+    wall: 'wall_marble',
+    floor: 'floor_wood_dark',
+    ceiling: 'ceil_coffered',
+    light: 70,
+    corners: ['deco_plant', 'painting', 'bookcase', 'deco_lamp'],
+    edge: ['sofa', 'armchair', 'tv_flat', 'wardrobe', 'dresser'],
+    gap: 3,
+    middle: 'coffee_table',
+  },
+  {
+    id: 'housekeeping',
+    name: 'Housekeeping and linen room',
+    group: 'Modern',
+    description: 'Steel cupboards of linen, staff lockers, a sink, spare mattresses and a cleaning trolley.',
+    wall: 'wall_ceramic',
+    floor: 'floor_tile_grey',
+    ceiling: 'ceil_tiles',
+    light: 70,
+    corners: ['lockers', 'wastebasket'],
+    edge: ['cabinet_steel', 'sink_kitchen', 'mattress', 'lockers'],
+    gap: 2,
+    middle: 'maintenance_cart',
+  },
+  {
+    id: 'hotel_bar',
+    name: 'Hotel bar',
+    group: 'Modern',
+    description: 'A long bar with stools, armchairs and a sofa round small tables, dark wood and soft light.',
+    wall: 'wall_wood',
+    floor: 'floor_wood_dark',
+    ceiling: 'ceil_tin',
+    light: 55,
+    corners: ['deco_plant', 'deco_lamp'],
+    edge: ['counter', 'stool_bar', 'armchair', 'cafe_table', 'sofa'],
+    gap: 2,
+    middle: 'cafe_table',
   },
   {
     id: 'shop',
@@ -3152,4 +3209,482 @@ export function furnishRoom(f: Floor, rect: Rect, presetId: string): Floor {
   }
   if (p.middle && iw >= 5 && ih >= 5) put({ x: Math.floor(midX), y: Math.floor(midY) }, p.middle);
   return out;
+}
+
+// ---------------------------------------------------------------- purposeful layouts (BD)
+
+/**
+ * One piece of a room's layout. Against a wall (the default) it stands with its back to the wall, facing into the
+ * room, its `beside` pieces next to it along the same wall (a bed between a chest of drawers and a lamp, a stove
+ * between the fridge and the sink) and its `front` piece one cell out from it (the chair at a desk, a stool at the
+ * bar). A middle piece stands in the middle of a room 5 × 5 inside or more; a corner piece in the corner furthest from
+ * the ways in (a piece that hangs on a wall only there, and only in rooms 5 × 5 inside or more, as furnishRoom).
+ */
+export interface LayoutPiece {
+  art: string;
+  at?: 'wall' | 'middle' | 'corner';
+  beside?: readonly string[];
+  front?: string;
+}
+
+/**
+ * BD (owner, 2026-12-12: "the rooms are populated with stuff you would find in those rooms"): what a room of a style
+ * holds, the most telling piece first, so a room with space for three pieces still says what it is (a hotel room its
+ * bed with a chest of drawers and a lamp beside it, then the wardrobe; an office its desks and chairs, then filing
+ * cabinets; a flat its bed, its kitchen and a table). Fewer, better-chosen pieces, not more. Used where the ways in are
+ * known before the furniture goes in (the rooms of generated buildings: furnishLayout); the editor's room styles, and
+ * every map without a structure, keep furnishRoom (corners, edge and middle) exactly as before.
+ */
+export const ROOM_LAYOUTS: Readonly<Record<string, readonly LayoutPiece[]>> = {
+  // ---- Modern
+  office: [
+    { art: 'deco_desk', front: 'deco_chair' },
+    { art: 'deco_cabinet', beside: ['deco_cabinet'] },
+    { art: 'deco_desk', front: 'deco_chair' },
+    { art: 'copier' },
+    { art: 'deco_plant', at: 'corner' },
+    { art: 'deco_desk', front: 'deco_chair' },
+    { art: 'deco_trash', at: 'corner' },
+  ],
+  security: [
+    { art: 'deco_desk', beside: ['deco_radio_set'], front: 'deco_chair' },
+    { art: 'deco_weapon_rack' },
+    { art: 'lockers', beside: ['lockers'] },
+    { art: 'deco_electric_cabinet', at: 'corner' },
+    { art: 'deco_table', at: 'middle' },
+  ],
+  server: [
+    { art: 'deco_server_rack', beside: ['deco_server_rack', 'deco_server_rack'] },
+    { art: 'deco_server_rack', beside: ['deco_server_rack', 'deco_server_rack'] },
+    { art: 'deco_holo_terminal', at: 'middle' },
+    { art: 'deco_electric_cabinet', at: 'corner' },
+    { art: 'deco_server_rack', beside: ['deco_server_rack'] },
+  ],
+  apartment: [
+    { art: 'bed_double', beside: ['dresser'] },
+    { art: 'stove', beside: ['fridge', 'sink_kitchen'] },
+    { art: 'dining_table', at: 'middle' },
+    { art: 'sofa', beside: ['deco_lamp'] },
+    { art: 'tv_flat' },
+    { art: 'deco_plant', at: 'corner' },
+    { art: 'bookcase' },
+  ],
+  guest_room: [
+    { art: 'bed_double', beside: ['dresser', 'deco_lamp'] },
+    { art: 'wardrobe' },
+    { art: 'tv_flat' },
+    { art: 'desk_wood', front: 'chair_wood' },
+    { art: 'suitcase', at: 'corner' },
+    { art: 'armchair' },
+    { art: 'painting', at: 'corner' },
+  ],
+  suite: [
+    { art: 'bed_double', beside: ['dresser', 'deco_lamp'] },
+    { art: 'sofa', beside: ['armchair'] },
+    { art: 'coffee_table', at: 'middle' },
+    { art: 'tv_flat' },
+    { art: 'wardrobe' },
+    { art: 'deco_plant', at: 'corner' },
+    { art: 'painting', at: 'corner' },
+  ],
+  housekeeping: [
+    { art: 'cabinet_steel', beside: ['cabinet_steel', 'lockers'] },
+    { art: 'mattress', beside: ['mattress'] },
+    { art: 'sink_kitchen' },
+    { art: 'maintenance_cart', at: 'middle' },
+    { art: 'lockers', beside: ['lockers'] },
+    { art: 'wastebasket', at: 'corner' },
+  ],
+  hotel_bar: [
+    { art: 'counter', beside: ['counter'], front: 'stool_bar' },
+    { art: 'sofa', beside: ['armchair'] },
+    { art: 'cafe_table', at: 'middle' },
+    { art: 'armchair', beside: ['armchair'] },
+    { art: 'deco_plant', at: 'corner' },
+    { art: 'deco_lamp', at: 'corner' },
+  ],
+  restaurant: [
+    { art: 'kitchen_commercial', beside: ['counter'] },
+    { art: 'dining_table', at: 'middle' },
+    { art: 'cafe_table' },
+    { art: 'cafe_table' },
+    { art: 'deco_plant', at: 'corner' },
+    { art: 'cafe_table' },
+  ],
+  cafeteria: [
+    { art: 'counter', beside: ['kitchen_commercial', 'counter'] },
+    { art: 'dining_table', at: 'middle' },
+    { art: 'dining_table', beside: ['dining_table'] },
+    { art: 'stool_bar', beside: ['stool_bar'] },
+    { art: 'deco_trash', at: 'corner' },
+  ],
+  classroom: [
+    { art: 'whiteboard', front: 'desk_wood' },
+    { art: 'desk_wood', front: 'chair_wood' },
+    { art: 'desk_wood', front: 'chair_wood' },
+    { art: 'bookcase' },
+    { art: 'deco_plant', at: 'corner' },
+  ],
+  police: [
+    { art: 'desk_metal', front: 'deco_chair' },
+    { art: 'cabinet_steel', beside: ['cabinet_steel'] },
+    { art: 'deco_weapon_rack' },
+    { art: 'map_board' },
+    { art: 'lockers', at: 'corner' },
+    { art: 'desk_metal', front: 'deco_chair' },
+  ],
+  library: [
+    { art: 'bookcase', beside: ['bookcase', 'bookcase'] },
+    { art: 'dining_table', at: 'middle' },
+    { art: 'bookcase', beside: ['bookcase'] },
+    { art: 'armchair', beside: ['deco_lamp'] },
+  ],
+  bathroom: [
+    { art: 'toilet', beside: ['sink_kitchen'] },
+    { art: 'bathtub' },
+    { art: 'shower' },
+    { art: 'mirror_wall', at: 'corner' },
+    { art: 'wastebasket', at: 'corner' },
+    { art: 'toilet' },
+  ],
+  locker_room: [
+    { art: 'lockers', beside: ['lockers', 'lockers'] },
+    { art: 'bench_wood', at: 'middle' },
+    { art: 'shower', beside: ['shower'] },
+    { art: 'lockers', beside: ['lockers'] },
+    { art: 'wastebasket', at: 'corner' },
+  ],
+  shop: [
+    { art: 'display_shelves', beside: ['display_shelves', 'display_shelves'] },
+    { art: 'counter', at: 'middle' },
+    { art: 'display_shelves', beside: ['display_shelves'] },
+    { art: 'vending_machine' },
+    { art: 'deco_plant', at: 'corner' },
+  ],
+  storage: [
+    { art: 'deco_pallet_boxes', beside: ['deco_crate', 'deco_pallet_boxes'] },
+    { art: 'deco_crates', at: 'corner' },
+    { art: 'deco_barrel', beside: ['deco_barrel'] },
+    { art: 'deco_crate', beside: ['deco_crates'] },
+  ],
+  // ---- Industrial
+  factory: [
+    { art: 'machine_lathe', beside: ['deco_tool_cart'] },
+    { art: 'conveyor', at: 'middle' },
+    { art: 'hydraulic_press' },
+    { art: 'robot_arm' },
+    { art: 'industrial_fan', at: 'corner' },
+  ],
+  racked_store: [
+    { art: 'pallet_rack', beside: ['pallet_rack', 'pallet_rack'] },
+    { art: 'pallet_rack', beside: ['pallet_rack'] },
+    { art: 'shipping_crate' },
+    { art: 'deco_oil_drum', at: 'corner' },
+  ],
+  generator: [
+    { art: 'deco_generator', at: 'middle' },
+    { art: 'transformer', beside: ['deco_electric_cabinet'] },
+    { art: 'deco_gas_tanks', beside: ['generator_portable'] },
+    { art: 'breaker_panel', at: 'corner' },
+    { art: 'deco_generator', at: 'corner' },
+  ],
+  control: [
+    { art: 'command_console', beside: ['command_console'], front: 'deco_chair' },
+    { art: 'deco_server_rack', beside: ['cabinet_steel'] },
+    { art: 'desk_metal', at: 'middle' },
+    { art: 'gauge_panel', at: 'corner' },
+  ],
+  maintenance: [
+    { art: 'deco_electric_cabinet', beside: ['pipe_junction'] },
+    { art: 'maintenance_cart' },
+    { art: 'deco_emergency_light', at: 'corner' },
+    { art: 'pipe_elbow' },
+    { art: 'breaker_panel', at: 'corner' },
+  ],
+  // ---- Military
+  command: [
+    { art: 'command_console', beside: ['comms_station'], front: 'deco_chair' },
+    { art: 'tactical_table', at: 'middle' },
+    { art: 'map_board' },
+    { art: 'deco_server_rack', at: 'corner' },
+    { art: 'command_console', front: 'deco_chair' },
+  ],
+  barracks: [
+    { art: 'bunk_bed', beside: ['deco_footlocker'] },
+    { art: 'bunk_bed', beside: ['deco_footlocker'] },
+    { art: 'deco_table', at: 'middle' },
+    { art: 'lockers', at: 'corner' },
+    { art: 'deco_weapon_rack' },
+  ],
+  // ---- Medical and horror
+  ward: [
+    { art: 'deco_hospital_bed', beside: ['deco_iv_stand'] },
+    { art: 'deco_hospital_bed', beside: ['deco_iv_stand'] },
+    { art: 'deco_medicine_cabinet', at: 'corner' },
+    { art: 'deco_hospital_bed' },
+    { art: 'deco_wheelchair' },
+  ],
+  clinic: [
+    { art: 'exam_table', beside: ['medical_cart'] },
+    { art: 'privacy_screen' },
+    { art: 'deco_medicine_cabinet', at: 'corner' },
+    { art: 'deco_iv_stand', at: 'corner' },
+    { art: 'medical_waste_bin', at: 'corner' },
+  ],
+  operating: [
+    { art: 'deco_operating_table', at: 'middle' },
+    { art: 'vitals_monitor', beside: ['oxygen_tanks'] },
+    { art: 'surgical_lamp', at: 'corner' },
+    { art: 'surgical_tray', beside: ['deco_iv_stand'] },
+    { art: 'deco_medicine_cabinet', at: 'corner' },
+  ],
+  morgue: [
+    { art: 'deco_operating_table', at: 'middle' },
+    { art: 'deco_gurney', beside: ['deco_body_bag'] },
+    { art: 'deco_medicine_cabinet', at: 'corner' },
+    { art: 'deco_gurney' },
+  ],
+  hotel_room: [
+    { art: 'bed_double', beside: ['dresser', 'deco_lamp'] },
+    { art: 'tv_crt' },
+    { art: 'armchair' },
+    { art: 'luggage_pile', at: 'corner' },
+    { art: 'curtain_torn', at: 'corner' },
+    { art: 'suitcase' },
+  ],
+  abandoned_hospital: [
+    { art: 'deco_hospital_bed', beside: ['deco_iv_stand'] },
+    { art: 'mattress_dirty' },
+    { art: 'chair_broken' },
+    { art: 'medical_waste_bin', at: 'corner' },
+    { art: 'deco_hospital_bed' },
+  ],
+  quarantine: [
+    { art: 'containment_chamber', beside: ['quarantine_barrier'] },
+    { art: 'deco_gurney' },
+    { art: 'deco_barrel_toxic', at: 'corner' },
+    { art: 'medical_waste_bin', at: 'corner' },
+    { art: 'sign_biohazard', at: 'corner' },
+  ],
+  // ---- Sci-fi
+  lab: [
+    { art: 'lab_bench', beside: ['specimen_jars'] },
+    { art: 'deco_specimen_tank', beside: ['deco_specimen_tank'] },
+    { art: 'lab_bench', at: 'middle' },
+    { art: 'deco_holo_terminal', beside: ['deco_workbench'] },
+    { art: 'deco_gas_tanks', at: 'corner' },
+    { art: 'deco_server_rack', at: 'corner' },
+  ],
+  corrupted_lab: [
+    { art: 'lab_bench', beside: ['research_hologram'] },
+    { art: 'deco_alien_pod' },
+    { art: 'deco_specimen_tank', at: 'corner' },
+    { art: 'organic_growth', at: 'corner' },
+    { art: 'lab_bench' },
+  ],
+};
+
+export interface LayoutOptions {
+  /** Cells nothing may stand on, and nothing solid reach into: the ways through, doorways, landings. */
+  avoid?: ReadonlySet<number>;
+  /** Cells nothing solid may stand next to (the ground floor's walking lanes and doorways, as its own furniture keeps). */
+  near?: ReadonlySet<number>;
+  /** The most pieces placed. */
+  cap?: number;
+}
+
+type Side = 'n' | 'e' | 's' | 'w';
+/** A piece against a side's wall faces into the room; one hung on it faces the wall. */
+const FACE_IN: Record<Side, number> = { n: 90, e: 180, s: 270, w: 0 };
+const FACE_WALL: Record<Side, number> = { n: 270, e: 0, s: 90, w: 180 };
+/** One step from a side's wall into the room. */
+const INWARD: Record<Side, [number, number]> = { n: [0, 1], e: [-1, 0], s: [0, -1], w: [1, 0] };
+
+/**
+ * Furnish a room that is already there (`rect` includes its walls) by its style's layout (ROOM_LAYOUTS): each piece in
+ * turn where it fits best (against the wall furthest from the ways in, with its companions beside it and in front of
+ * it), up to `cap` pieces, never on or (solid) reaching into an `avoid` cell. Returns the floor and the pieces placed,
+ * the most telling first. A style with no layout gets furnishRoom's pieces, its middle piece and corners first.
+ * Nothing random: the same room gets the same furniture.
+ */
+export function furnishLayout(f: Floor, rect: Rect, presetId: string, o: LayoutOptions = {}): { floor: Floor; placed: Thing[] } {
+  const cap = o.cap ?? Infinity;
+  const avoid = o.avoid ?? new Set<number>();
+  const near = o.near ?? new Set<number>();
+  const W = f.width;
+  const x0 = rect.x + 1;
+  const y0 = rect.y + 1;
+  const x1 = rect.x + rect.w - 2;
+  const y1 = rect.y + rect.h - 2;
+  const iw = x1 - x0 + 1;
+  const ih = y1 - y0 + 1;
+  if (!getRoomPreset(presetId) || iw < 1 || ih < 1 || cap <= 0) return { floor: f, placed: [] };
+  // Nothing solid may cut off a place in the room that can be walked to now (a pocket behind a desk and its chair, the
+  // way between two doorways): the room's open cells (its doorways too) in walking groups, each kept whole.
+  const openAt = (n: number) => {
+    const c = f.cells[n];
+    return !!c && c.kind === 'floor' && c.floor !== OPEN && !c.window;
+  };
+  const solidCells = new Set<number>();
+  for (const t of f.things) if (solidRadius(t) > 0) solidCells.add(Math.floor(t.y) * W + Math.floor(t.x));
+  const box = new Set<number>();
+  for (let y = rect.y; y < rect.y + rect.h; y++) for (let x = rect.x; x < rect.x + rect.w; x++) if (openAt(y * W + x)) box.add(y * W + x);
+  const flood = (from: number, without: ReadonlySet<number>, extra = -1) => {
+    const seen = new Set<number>([from]);
+    const q = [from];
+    for (let h = 0; h < q.length; h++) {
+      const n = q[h];
+      for (const m of [n + 1, n - 1, n + W, n - W]) {
+        if (seen.has(m) || !box.has(m) || without.has(m) || m === extra) continue;
+        if (Math.abs(f.cells[m].floorHeight - f.cells[n].floorHeight) > MAX_STEP_UP) continue;
+        seen.add(m);
+        q.push(m);
+      }
+    }
+    return seen;
+  };
+  const groupOf = new Map<number, Set<number>>();
+  for (const n of box)
+    if (!solidCells.has(n) && !groupOf.has(n)) {
+      const g = flood(n, solidCells);
+      for (const m of g) groupOf.set(m, g);
+    }
+  /** Does a solid piece at n leave its walking group whole? */
+  const keepsWays = (n: number) => {
+    const g = groupOf.get(n);
+    if (!g || g.size <= 1) return true;
+    const start = [...g].find((m) => m !== n)!;
+    return flood(start, solidCells, n).size === g.size - 1;
+  };
+  /** May a piece (solid or not) stand at (x, y)? */
+  const fits = (out: Floor, x: number, y: number, art: string) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+    if (avoid.has(y * W + x) || !canFurnish(out, { x, y }) || out.cells[y * W + x].stairs !== undefined) return false;
+    const r = solidRadius({ type: 'decoration', props: decorationProps(art) });
+    if (r <= 0) return true;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const m = (y + dy) * W + x + dx;
+        if (near.has(m)) return false;
+        if ((dx || dy) && avoid.has(m) && bodyReaches(x + 0.5, y + 0.5, r, { x: x + dx, y: y + dy })) return false;
+      }
+    return keepsWays(y * W + x);
+  };
+  /** A solid piece now stands at n (its group goes on without it). */
+  const stands = (n: number, art: string) => {
+    if (solidRadius({ type: 'decoration', props: decorationProps(art) }) <= 0) return;
+    solidCells.add(n);
+    groupOf.get(n)?.delete(n);
+  };
+  const layout = ROOM_LAYOUTS[presetId];
+  if (!layout) {
+    // (No layout: furnishRoom's pieces, the middle piece and the corners first, kept off the ways.)
+    const before = new Set(f.things.map((t) => t.id));
+    const made = furnishRoom(f, rect, presetId);
+    const mx = Math.floor((x0 + x1) / 2);
+    const my = Math.floor((y0 + y1) / 2);
+    const rank = (t: Thing) => {
+      const x = Math.floor(t.x);
+      const y = Math.floor(t.y);
+      return x === mx && y === my ? 0 : (x === x0 || x === x1) && (y === y0 || y === y1) ? 1 : 2;
+    };
+    const placed: Thing[] = [];
+    for (const { t } of made.things
+      .filter((t) => !before.has(t.id))
+      .map((t, k) => ({ t, k }))
+      .sort((p, q) => rank(p.t) - rank(q.t) || p.k - q.k)) {
+      if (placed.length >= cap) break;
+      const art = String(t.props.art ?? '');
+      if (!fits({ ...f, things: [...f.things, ...placed] }, Math.floor(t.x), Math.floor(t.y), art)) continue;
+      placed.push(t);
+      stands(Math.floor(t.y) * W + Math.floor(t.x), art);
+    }
+    return { floor: { ...f, things: [...f.things, ...placed] }, placed };
+  }
+  let out = f;
+  const placed: Thing[] = [];
+  const put = (x: number, y: number, art: string, angle: number) => {
+    if (placed.length >= cap || !fits(out, x, y, art)) return false;
+    const before = out.things.length;
+    out = placeThing(out, 'decoration', { x, y }, angle, undefined, decorationProps(art));
+    if (out.things.length === before) return false;
+    placed.push(out.things[out.things.length - 1]);
+    stands(y * W + x, art);
+    return true;
+  };
+  // The ways in: open cells in the room's walls (doorways), and the cells inside kept clear.
+  const ways: CellPos[] = [];
+  for (let y = rect.y; y < rect.y + rect.h; y++)
+    for (let x = rect.x; x < rect.x + rect.w; x++) {
+      const edge = x === rect.x || y === rect.y || x === rect.x + rect.w - 1 || y === rect.y + rect.h - 1;
+      if ((edge && f.cells[y * W + x]?.kind === 'floor') || (!edge && avoid.has(y * W + x))) ways.push({ x, y });
+    }
+  const fromWays = (x: number, y: number) => (ways.length ? Math.min(6, ...ways.map((w) => Math.abs(w.x - x) + Math.abs(w.y - y))) : 6);
+  const roomy = iw >= 3 && ih >= 3;
+  const slots = roomy ? ring(x0, y0, x1, y1) : [];
+  const along = (p: CellPos, side: Side) => (side === 'n' || side === 's' ? p.x : p.y);
+  const posAt = (side: Side, a: number): CellPos =>
+    side === 'n' ? { x: a, y: y0 } : side === 's' ? { x: a, y: y1 } : side === 'e' ? { x: x1, y: a } : { x: x0, y: a };
+  const inRun = (side: Side, a: number) => (side === 'n' || side === 's' ? a > x0 && a < x1 : a > y0 && a < y1);
+  for (const piece of layout) {
+    if (placed.length >= cap) break;
+    const where = piece.at ?? 'wall';
+    // (Pieces that hang on a wall only go in the corners of roomy rooms, as furnishRoom.)
+    if (hangsOnWall(piece.art) && (where !== 'corner' || iw < 5 || ih < 5)) continue;
+    if (where === 'middle') {
+      const x = Math.floor((x0 + x1) / 2);
+      const y = Math.floor((y0 + y1) / 2);
+      if (iw >= 5 && ih >= 5 && fits(out, x, y, piece.art)) put(x, y, piece.art, 0);
+      continue;
+    }
+    if (where === 'corner') {
+      if (!roomy && iw * ih < 4) continue;
+      const corners: [CellPos, Side, Side][] = [
+        [{ x: x0, y: y0 }, 'n', 'w'],
+        [{ x: x1, y: y0 }, 'n', 'e'],
+        [{ x: x1, y: y1 }, 's', 'e'],
+        [{ x: x0, y: y1 }, 's', 'w'],
+      ];
+      const best = corners
+        .filter(([p, a, b]) => !opensOutward(out, p, a) && !opensOutward(out, p, b) && fits(out, p.x, p.y, piece.art))
+        .map((c, k) => ({ c, k, d: fromWays(c[0].x, c[0].y) }))
+        .sort((p, q) => q.d - p.d || p.k - q.k)[0];
+      if (best) put(best.c[0].x, best.c[0].y, piece.art, hangsOnWall(piece.art) ? FACE_WALL[best.c[1]] : FACE_IN[best.c[1]]);
+      continue;
+    }
+    // Against a wall: the slot where it and the most of its companions fit, furthest from the ways in, near the
+    // middle of the wall.
+    let pick: { pos: CellPos; side: Side; mates: { pos: CellPos; art: string }[]; front: CellPos | null } | null = null;
+    let score = -Infinity;
+    for (const { pos, side } of slots) {
+      if (opensOutward(out, pos, side) || !fits(out, pos.x, pos.y, piece.art)) continue;
+      const a = along(pos, side);
+      let lo = a;
+      let hi = a;
+      const mates: { pos: CellPos; art: string }[] = [];
+      (piece.beside ?? []).forEach((art, k) => {
+        for (const b of k % 2 === 0 ? [lo - 1, hi + 1] : [hi + 1, lo - 1]) {
+          const q = posAt(side, b);
+          if (!inRun(side, b) || opensOutward(out, q, side) || !fits(out, q.x, q.y, art)) continue;
+          mates.push({ pos: q, art });
+          if (b < lo) lo = b;
+          else hi = b;
+          break;
+        }
+      });
+      const [ix, iy] = INWARD[side];
+      const fp = piece.front ? { x: pos.x + ix, y: pos.y + iy } : null;
+      const front = fp && piece.front && fits(out, fp.x, fp.y, piece.front) ? fp : null;
+      const mid = side === 'n' || side === 's' ? (x0 + x1) / 2 : (y0 + y1) / 2;
+      const s = mates.length * 4 + (front ? 3 : 0) + fromWays(pos.x, pos.y) - Math.abs(a - mid) * 0.25;
+      if (s > score) {
+        score = s;
+        pick = { pos, side, mates, front };
+      }
+    }
+    if (!pick || !put(pick.pos.x, pick.pos.y, piece.art, FACE_IN[pick.side])) continue;
+    for (const m of pick.mates) put(m.pos.x, m.pos.y, m.art, FACE_IN[pick.side]);
+    if (pick.front && piece.front) put(pick.front.x, pick.front.y, piece.front, FACE_WALL[pick.side]);
+  }
+  return { floor: out, placed };
 }

@@ -33,7 +33,7 @@ import { START_REPAIR, fairStartsOn } from './spawns';
 import { HORDE_PASS, hordeLayout, pickStyle } from './horde';
 import { buildStoreys, fitUnderStoreys, STOREY_SWITCH, storeyHint, storeyLevels, type StoreyPart } from './storeys';
 import { buildWings } from './wings';
-import { shapeBuilding } from './building';
+import { groundStyleOf, shapeBuilding } from './building';
 import { COVER_PASS, coverPass } from './versus';
 import { arenaSetup } from './arena/setup';
 import { gatherSupplies } from './arena/supplies';
@@ -389,6 +389,9 @@ function canonical(o: GenOptions): string {
 /** STRUCT: the tallest building's floors (the ground counted). */
 const tallestOf = (parts: readonly { floor: number }[] | undefined) => 1 + Math.max(0, ...(parts ?? []).map((p) => p.floor));
 
+/** BD (owner, 2026-12-12): how many of the ways into a room of a structure's building get a door ("most"). */
+const BUILDING_DOORS = 0.85;
+
 /** STRUCT: the structure's part of a map's seed (none: nothing, so every other map keeps its seed). */
 function structureKey(o: GenOptions): string[] {
   return isStructure(o.structure) ? [`structure:${o.structure}:${o.floors ?? '-'}:${o.buildings ?? '-'}`] : [];
@@ -714,7 +717,10 @@ export function buildOnce(
         lookOf[a.id] = mixIdx;
   }
   // (Straightforward: the main way is lit brighter still, so the way on reads at a glance.)
-  const looks = areaLooks(plan, zl, lookOf, lr, dark, campaignLike && o.route === 'straightforward' ? 9 : 0);
+  const looks0 = areaLooks(plan, zl, lookOf, lr, dark, campaignLike && o.route === 'straightforward' ? 9 : 0);
+  // BD: a building made as a structure has the rooms its floors above have (a working hotel's guest rooms on the ground
+  // too). Only the room style changes (its furniture); every map without a structure keeps its rooms.
+  const looks = structure ? looks0.map((l) => ({ ...l, preset: groundStyleOf(place?.id, l.preset) })) : looks0;
 
   // A map of a place has a name (the brief's title, else a made-up one for the place); others the theme and code.
   // The made-up name passes the originality check, else it is made again from the next seed stream (seedFor).
@@ -747,6 +753,8 @@ export function buildOnce(
     ...(structure === 'city' ? { flatYards: true } : {}),
     doorFirst: campaignLike && o.route !== 'complex',
     guide: campaignLike && o.route === 'straightforward' ? 9 : 0,
+    // BD: a structure's buildings: doors on most ways into a room, rooms furnished by what they are.
+    ...(structure && !versus ? { building: { doorChance: BUILDING_DOORS } } : {}),
   });
   // VERT (owner spec 3 and 6): floors above some rooms of campaign and co-op maps, each checked with the game's own
   // space before anything is placed on it; one that fails is left out (storeys.ts). Its own random stream, so nothing

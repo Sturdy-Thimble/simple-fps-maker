@@ -6,7 +6,7 @@
  */
 import type { Rng } from '../../music/rng';
 import { createRoom, placeDoor, updateCells } from '../ops';
-import { furnishRoom, solidRadius } from '../presets';
+import { furnishLayout, furnishRoom, solidRadius } from '../presets';
 import { MAX_STEP_UP, SKY, type Cell, type CellPos, type Floor, type Rect } from '../types';
 import { EMPTY_CELL } from '../defaults';
 import type { ThemeKit } from './catalog';
@@ -15,6 +15,7 @@ import { RULES } from './rules';
 import { ROOM_ARCHETYPES, type Personality, type Shape } from './archetypes';
 import type { StoreyPart } from './storeys';
 import type { Space } from '../space';
+import { roomDoorTexture } from './roomDoors';
 
 export interface ZoneLook {
   kit: ThemeKit;
@@ -474,6 +475,14 @@ export interface BuildInput {
    * is, and darker a side one; doors light up only on the way on (and key doors).
    */
   guide?: number;
+  /**
+   * BD (owner, 2026-12-12: "these buildings and other rooms have doors you can open and explore and the rooms are
+   * populated with stuff you would find in those rooms"): the buildings of a structure map (Single building, Town,
+   * City). Most doorways into a room get a plain door (`doorChance`, from a stream of their own: nothing else on the map
+   * moves for it), each the door of what the room is (roomDoors.ts); rooms are furnished by their style's layout, the
+   * most telling pieces first and kept first (presets.ts furnishLayout). Absent: every other map, exactly as before.
+   */
+  building?: { doorChance: number };
 }
 
 /** Build the map's ground floor from the plan. */
@@ -600,6 +609,19 @@ export function buildGeometry(floor: Floor, i: BuildInput): Built {
 
   // 3. Links: corridors between rooms, paths from rooms to outdoor ground, tunnels between caverns.
   const doorChance = i.versus ? 0 : i.complexity >= 2 ? 0.35 : 0.15;
+  // (BD: a building's room doors, from their own stream: each way into a room by the chance, and never fewer than two
+  // in three of them, so "most" holds in a small building too.)
+  const doorLinks = new Set<number>();
+  if (i.building) {
+    const roomDoors = rng.fork('room-doors');
+    const can = plan.links.flatMap((l, li) => {
+      const a = plan.areas[l.a];
+      const b = plan.areas[l.b];
+      return l.kind === 'open' && a.kind !== 'cave' && b.kind !== 'cave' && (a.kind === 'room' || b.kind === 'room') ? [li] : [];
+    });
+    for (const li of can) if (roomDoors.chance(i.building.doorChance)) doorLinks.add(li);
+    for (const li of can) if (doorLinks.size < Math.ceil((can.length * 2) / 3)) doorLinks.add(li);
+  }
   plan.links.forEach((l, li) => {
     const a = plan.areas[l.a];
     const b = plan.areas[l.b];
@@ -762,6 +784,11 @@ export function buildGeometry(floor: Floor, i: BuildInput): Built {
       door = 'remote';
     } else if (rng.chance(doorChance) && (hi.kind === 'room' || lo.kind === 'room') && w === 1) {
       doorArea = hi.kind === 'room' ? hi : lo;
+      door = 'plain';
+    }
+    // BD: a building's room has a door on most of its ways in (the smaller room's, where a way joins two rooms).
+    if (door === 'none' && doorLinks.has(li) && (hi.kind === 'room' || lo.kind === 'room')) {
+      doorArea = [hi, lo].filter((x) => x.kind === 'room').sort((p, q) => p.rect.w * p.rect.h - q.rect.w * q.rect.h || p.id - q.id)[0];
       door = 'plain';
     }
     if (door !== 'none' && !doorArea) {
@@ -1145,9 +1172,18 @@ export function buildGeometry(floor: Floor, i: BuildInput): Built {
   }
 
   // 5. Furniture, from each area's preset (rooms, outdoor ground, caverns), then anything solid in a lane or a doorway goes.
+  // (BD: a building's rooms by their style's layout, kept off the lanes and doorways from the start; the most telling
+  // pieces rank first, so the budget below keeps a room's bed before its armchair.)
+  const rank = new Map<string, number>();
+  const ways = i.building ? new Set<number>(openings.map((o) => o.at.y * W + o.at.x)) : null;
+  if (ways) for (let n = 0; n < lane.length; n++) if (lane[n]) ways.add(n);
   for (const a of plan.areas) {
     if (a.role === 'boss') continue;
-    f = furnishRoom(f, a.rect, looks[a.id].preset);
+    if (ways && a.kind === 'room') {
+      const made = furnishLayout(f, a.rect, looks[a.id].preset, { avoid: ways, near: ways });
+      made.placed.forEach((t, k) => rank.set(t.id, k));
+      f = made.floor;
+    } else f = furnishRoom(f, a.rect, looks[a.id].preset);
   }
   const blocked = (t: Floor['things'][number]) => {
     const r = solidRadius(t);
@@ -1162,7 +1198,7 @@ export function buildGeometry(floor: Floor, i: BuildInput): Built {
   f = { ...f, things: f.things.filter((t) => !blocked(t)) };
   // Keep within the size's budget of props (frame rate): a seeded choice of which to keep, in their own order.
   if (f.things.length > i.propCap) {
-    const order = f.things.map((t, k) => ({ k, r: rng.next() + (solidRadius(t) > 0 ? 0 : 0.35) }));
+    const order = f.things.map((t, k) => ({ k, r: rng.next() + (solidRadius(t) > 0 ? 0 : 0.35) + (i.building ? (rank.get(t.id) ?? 2) * 0.6 : 0) }));
     const keep = new Set(
       order
         .sort((p, q) => p.r - q.r || p.k - q.k)
@@ -1176,7 +1212,12 @@ export function buildGeometry(floor: Floor, i: BuildInput): Built {
   for (const o of openings) {
     if (o.door === 'none') continue;
     const z = zoneLooks[lookOf[o.area]];
-    const tex = o.door === 'key' ? z.kit.doors.key : z.kit.doors.plain;
+    const tex =
+      o.door === 'key'
+        ? z.kit.doors.key
+        : i.building && o.door === 'plain'
+          ? roomDoorTexture(looks[o.area]?.preset, z.kit.doors.plain)
+          : z.kit.doors.plain;
     const link = plan.links[o.link];
     f = placeDoor(f, o.at, { key: o.door === 'key' ? (link?.key ?? null) : null, texture: tex, remote: o.door === 'remote' });
     const onWay = !i.guide || o.door === 'key' || (!!link && plan.areas[link.a]?.main && plan.areas[link.b]?.main);

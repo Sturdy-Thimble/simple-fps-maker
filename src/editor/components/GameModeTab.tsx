@@ -5,6 +5,7 @@
  * second copy, so a change here is seen there and the other way round. A preset only sets real rules (gameMode.ts).
  */
 import { DIFFICULTIES, LIMITS, WEAPON_IDS, ALL_WEAPON_IDS, handWeapon, isMelee, startWeapons } from '../../project/rules';
+import { doorsStayOpenOn } from '../../project/gameMode';
 import {
   FALLBACK_MELEE,
   GAME_MODE_PRESETS,
@@ -118,6 +119,22 @@ export function GameModeTab({ settings, onTab }: { settings: GameSettings; onTab
         {paintballOn(settings)
           ? 'Every shot is a blue or green paint ball, with paint splats instead of blood; damage stays the same.'
           : 'Players can still turn on Paintball Mode for themselves.'}
+      </p>
+
+      {/* BD (owner, 2026-12-12): "when you open doors they stay open". */}
+      <h3 className="gs-sub">Doors</h3>
+      <div className="gs-toggles">
+        <Toggle
+          checked={doorsStayOpenOn(settings)}
+          label="Doors stay open"
+          testId="gm-doors-stay-open"
+          onChange={(on) => rule('doorsStayOpen', on, on ? 'Doors stay open' : 'Doors close by themselves')}
+        />
+      </div>
+      <p className="muted" data-testid="gm-doors-note">
+        {doorsStayOpenOn(settings)
+          ? 'A door opened by a player or an enemy stays open (a locked door too, once its key opens it). Doors worked by a switch or a button still open and close by it, and your map events still shut the doors they shut.'
+          : 'Doors close by themselves a few seconds after they open, as in older games.'}
       </p>
 
       <h3 className="gs-sub">Combat</h3>

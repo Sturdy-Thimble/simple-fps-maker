@@ -161,6 +161,7 @@ import { currentAngle, type WaterPatch } from '../project/water';
 import { PLACEABLE, isEnemy, isSwitch, isThingType, isWallThing, thingInfo, type WeaponId } from '../project/things';
 import { AMMO_NAMES, DIFFICULTIES, WEAPON_AMMO, WEAPON_IDS, isMelee, isWeapon, weaponSettingsOf, withWeaponSettings } from '../project/rules';
 import { goreOn, paintballOn, quickMeleeOn, reloadingOn } from '../project/gameMode';
+import { doorsStayOpenOn } from '../project/gameMode';
 import { LEFT_OUT_WEAPONS, PACK_WEAPON_LIST, findPackWeapons, getPackWeapon, type PackWeaponKind } from '../assets/weaponPacks';
 import { WEAPONS as WEAPON_DEFS } from '../runtime/weapons';
 import { MELEE_STYLE_IDS } from '../project/weaponMeta';
@@ -331,6 +332,8 @@ const SETTINGS_KEYS = [
   'paintball',
   'reloading',
   'quickMelee',
+  // BD: doors opened by hand stay open.
+  'doorsStayOpen',
 ] as const;
 const ACTION_KINDS = [
   'sequence',
@@ -1696,6 +1699,8 @@ const api = {
       paintball: paintballOn(s),
       reloading: reloadingOn(s),
       quickMelee: quickMeleeOn(s),
+      // BD: doors stay open (the project stores only "on"; projects from before it: off).
+      doorsStayOpen: doorsStayOpenOn(s),
     };
   },
   /** Change game settings, e.g. setGameSettings({ enemies: { zombie: { health: 10 } } }). Missing parts stay as they are. */
@@ -1754,6 +1759,8 @@ const api = {
     if (settings.paintball !== true) delete settings.paintball;
     if (settings.reloading !== false) delete settings.reloading;
     if (settings.quickMelee !== false) delete settings.quickMelee;
+    // BD: doors stay open, stored only when on (as the loader keeps it).
+    if (settings.doorsStayOpen !== true) delete settings.doorsStayOpen;
     store.updateGameSettings('Change game settings', (s) => (JSON.stringify(s) === JSON.stringify(settings) ? s : settings));
   },
   /** The game's HUD: its style, crosshair, which helpers it shows, the boss bar's look and the end credits. */
@@ -3976,7 +3983,7 @@ function checkSettings(patch: Record<string, unknown>, base: GameSettings): void
   const p = patch as DeepPartial<GameSettings>;
   if (p.stuckHelp !== undefined && typeof p.stuckHelp !== 'boolean') bad(`setGameSettings: stuckHelp must be true or false, not ${shown(p.stuckHelp)}.`);
   if (p.viewKick !== undefined && typeof p.viewKick !== 'boolean') bad(`setGameSettings: viewKick must be true or false, not ${shown(p.viewKick)}.`);
-  for (const k of ['gore', 'paintball', 'reloading', 'quickMelee'] as const)
+  for (const k of ['gore', 'paintball', 'reloading', 'quickMelee', 'doorsStayOpen'] as const)
     if (p[k] !== undefined && typeof p[k] !== 'boolean') bad(`setGameSettings: ${k} must be true or false, not ${shown(p[k])}.`);
   if (p.preventResourceSoftlocks !== undefined && typeof p.preventResourceSoftlocks !== 'boolean')
     bad(`setGameSettings: preventResourceSoftlocks must be true or false, not ${shown(p.preventResourceSoftlocks)}.`);
