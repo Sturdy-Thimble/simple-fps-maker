@@ -199,7 +199,29 @@ export function chooseSecretArm(arms: readonly Arm[], types: readonly Arm[], fal
     const w = c === 'explosive' && boom ? 0 : WEIGHT[c] * (a.tier >= top - 1 ? 1.5 : 1);
     return { v: a, w };
   });
-  return draw(cands, unit(o.seed('secret'))) ?? fallback;
+  const pick = draw(cands, unit(o.seed('secret')));
+  if (pick) return pick;
+  // EX: none such and the fallback (the strongest of all) a second kind of explosive: the strongest of the handed-out
+  // ones instead, as said above (a map gets one explosive kind at most; before, a random mix's closet could add one).
+  if (fallback && boom && weaponCategory(fallback.id) === 'explosive' && !types.includes(fallback)) {
+    const own = types.filter((a) => weaponCategory(a.id) !== 'explosive').sort((a, b) => b.tier - a.tier || a.id.localeCompare(b.id))[0];
+    if (own) return own;
+  }
+  return fallback;
+}
+
+/**
+ * EX (BD-12): how many times its damage one round of a weapon's ammunition does, for the map's ammunition count
+ * (populate.ts roundDamage): a salvo fires several rockets for a round, a cluster shell scatters bomblets (each a share
+ * of its damage), a vortex charge takes several energy cells a throw (its `cost`). 1 for every other weapon. Counted
+ * as if each round did only its weapon's damage, a vortex charge's energy cells (110 a cell instead of 110 for 15)
+ * made one box of cells worth five times the enemies' health.
+ */
+export function roundFactor(id: string): number {
+  const e = getPackWeapon(id)?.explosive;
+  if (!e) return 1;
+  const cluster = e.cluster ? 1 + e.cluster.count * e.cluster.share : 1;
+  return ((e.salvo ?? 1) * cluster) / Math.max(1, e.cost ?? 1);
 }
 
 /** A weapon handed out again (more pickups than kinds) may not be an explosive, nor lie within this of the last one like it. */

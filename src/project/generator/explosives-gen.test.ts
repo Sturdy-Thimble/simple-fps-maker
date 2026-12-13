@@ -5,11 +5,12 @@
  * for explosives hold for them as for the old launchers: at most one kind of explosive on a map, never early on the way,
  * never handed out twice, every pickup reachable (the map check proves it) and on walkable floor.
  */
-import { describe, expect, it } from 'vitest';
-import { generateMap, type GenOptions } from './index';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildOnce, codeFrom, DEFAULT_CONTEXT, generateMap, normalizeOptions, type GenOptions } from './index';
+import { STOREY_SWITCH } from './storeys';
 import { themeKit, allThemes } from './catalog';
 import { THEMES } from './themes';
-import { isAutomatic, weaponCategory } from './weaponMix';
+import { isAutomatic, roundFactor, weaponCategory } from './weaponMix';
 import { getPackWeapon } from '../../assets/weaponPacks';
 
 const NEW = ['dynamite', 'proximity_mine', 'demolition_charge', 'vortex_charge', 'limpet_launcher', 'swarm_launcher', 'cluster_launcher'];
@@ -78,4 +79,52 @@ describe('EX: explosives on generated maps keep the generator rules', () => {
   it('the new explosives do turn up on generated maps', () => {
     expect([...seen].filter((id) => NEW.includes(id)).length, `seen: ${[...seen]}`).toBeGreaterThan(0);
   });
+});
+
+describe('BD-12: the ammunition a map counts for its explosives (populate.ts roundDamage, weaponMix.ts roundFactor)', () => {
+  it('a vortex charge shares its damage between the 15 cells a throw takes; a salvo and a cluster count every blast; others as before', () => {
+    expect(roundFactor('vortex_charge')).toBeCloseTo(1 / 15);
+    expect(roundFactor('swarm_launcher')).toBe(5);
+    expect(roundFactor('cluster_launcher')).toBe(4);
+    for (const id of ['dynamite', 'proximity_mine', 'demolition_charge', 'limpet_launcher', 'rocket', 'grenade', 'multi_rocket', 'plasma', 'shotgun'])
+      expect(roundFactor(id), id).toBe(1);
+  });
+
+  // The storeys test's first variations (random theme, towers on and off), and a few codes of every theme that has
+  // the new explosives: none fails its check on too much (or too little) ammunition. UZWQ-ERB2 (towers on) counted one
+  // box of energy cells as 40 × 110 (the vortex charge's damage a cell) and failed at 5.42× the enemies' health.
+  const was = { ...STOREY_SWITCH };
+  afterAll(() => Object.assign(STOREY_SWITCH, was));
+  it('first variations: no map fails on its ammunition (UZWQ-ERB2 and codes of the themes with explosives)', () => {
+    const SETTINGS = ['indoor', 'fortress', 'town', 'mixed'] as const;
+    const opts: Partial<GenOptions>[] = [];
+    for (let k = 0; k < 8; k++)
+      opts.push({
+        mode: 'campaign',
+        size: k % 2 ? 'large' : 'medium',
+        setting: SETTINGS[Math.floor(k / 2) % 4],
+        code: codeFrom(5200 + k * 11),
+        theme: 'random',
+      });
+    expect(opts.map((o) => o.code)).toContain('UZWQ-ERB2');
+    for (const theme of ['military', 'industrial', 'hell', 'scifi', 'western', 'zombie', 'postapoc'])
+      for (const code of ['UZWQ-ERB2', 'K7QM-29XA', 'MNPQ-RSTU']) opts.push({ mode: 'campaign', size: 'medium', code, theme });
+    const bad: string[] = [];
+    for (const o of opts) {
+      const g = normalizeOptions(o);
+      for (const towers of [false, true]) {
+        STOREY_SWITCH.on = towers;
+        STOREY_SWITCH.stack = true;
+        STOREY_SWITCH.roofs = false;
+        STOREY_SWITCH.bridges = false;
+        const r = buildOnce(g, DEFAULT_CONTEXT, 0);
+        for (const f of r.check.failures) if (/ammunition/.test(f)) bad.push(`${o.theme} ${o.code} ${o.setting ?? ''} towers ${towers}: ${f}`);
+        // One kind of explosive at most, the secret closet's too (a random mix's closet could add a second).
+        const ids = r.level.floors.flatMap((fl) => fl.things.filter((t) => t.type.startsWith('weapon_')).map((t) => t.type.slice(7)));
+        const kinds = new Set(ids.filter((id) => weaponCategory(id) === 'explosive'));
+        if (kinds.size > 1) bad.push(`${o.theme} ${o.code} towers ${towers}: explosives ${[...kinds]}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  }, 300_000);
 });

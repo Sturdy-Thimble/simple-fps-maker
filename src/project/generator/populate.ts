@@ -13,7 +13,7 @@ import { ROOM_PRESETS, bodyReaches, solidRadius } from '../presets';
 import { AMMO_PICKUP, DEFAULT_WEAPONS, WEAPON_AMMO, isFoe, packWeaponSettings } from '../rules';
 import { bodyBlocked, byQuietPatch, foeHeadroom, foeRadius, foeSpotProblem, inSolidProp, seesPatchOn, START_NEAR } from './enemyCheck';
 import { getPackWeapon } from '../../assets/weaponPacks';
-import { chooseKinds, chooseSecretArm, REPEAT_GAP, spreadArms, weaponCategory, type MixLeanings } from './weaponMix';
+import { chooseKinds, chooseSecretArm, REPEAT_GAP, roundFactor, spreadArms, weaponCategory, type MixLeanings } from './weaponMix';
 import { EMPTY_CELL } from '../defaults';
 import type { GameEvent } from '../story';
 import { NEAR } from '../checkpointgen/analyse';
@@ -191,14 +191,17 @@ export function pacingAt(t: number): number {
   return pts[pts.length - 1][1];
 }
 
-/** How much damage one round of a weapon's ammunition does (pellets counted for shotguns). */
+/**
+ * How much damage one round of a weapon's ammunition does (pellets counted for shotguns; EX, BD-12: a salvo's rockets
+ * and a cluster's bomblets counted, a charge that takes several rounds shared between them: weaponMix.ts roundFactor).
+ */
 function roundDamage(id: string): number {
   const p = getPackWeapon(id);
   const ws = p ? packWeaponSettings(p) : DEFAULT_WEAPONS[id as WeaponId];
   if (!ws) return 15;
   const base = p ? p.base : id;
   const pellets = p?.stats.pellets ?? (base === 'shotgun' ? 7 : base === 'double' ? 14 : 1);
-  return ws.damage * pellets;
+  return ws.damage * pellets * roundFactor(id);
 }
 
 export function populate(i: PopulateInput): Placed {
