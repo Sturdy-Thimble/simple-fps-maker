@@ -35,7 +35,7 @@ import { ENCOUNTERS, ROOM_ARCHETYPES, type EncounterId, type Personality, type P
 import { plainWall, type Built } from './geometry';
 import type { StoreyPart } from './storeys';
 import type { Plan } from './plan';
-import { RULES, ammoShareFor, densityOf, enemyCapFor, healthRateFor, suppliesFor, thingBudget, type EnemyDensity, type GenMode } from './rules';
+import { RULES, isBigSize, versusStarts, ammoShareFor, densityOf, enemyCapFor, healthRateFor, suppliesFor, thingBudget, type EnemyDensity, type GenMode } from './rules';
 import type { BriefCharacter, BriefDocument } from './brief';
 import { BODY_PROPS, type BriefTune } from './briefing';
 import { writeNote, type NoteKind } from './notes';
@@ -57,6 +57,8 @@ export interface PopulateInput {
   monsters: boolean;
   /** Horde and deathmatch: also ready for the other (deathmatch starts on a horde map, horde entries on a deathmatch map). */
   hybrid?: boolean;
+  /** ENV: deathmatch and team: the players the starts are for (absent: 8, and 4 a side, as always). */
+  players?: number;
   rng: Rng;
   personality: Personality;
   /** A mission brief's tuning (absent: as always). */
@@ -755,7 +757,7 @@ export function populate(i: PopulateInput): Placed {
   // Where the boss will stand (it is put down after the fights, below): decided now, so the quiet patches keep out of
   // its sight, measured as the checkpoint placer measures it (from the boss, doors seen through, windows not).
   const bossArea0 = plan.boss ?? plan.exit;
-  const bossPlaced = !versus && enemiesWanted && bossArea0 !== null && (i.boss || ((i.size === 'large' || i.size === 'huge') && !gentle));
+  const bossPlaced = !versus && enemiesWanted && bossArea0 !== null && (i.boss || (isBigSize(i.size) && !gentle));
   const bossAt = bossPlaced && bossArea0 !== null ? byDist(spots(bossArea0, { lane: true }), centreOf(bossArea0))[0] : undefined;
   /**
    * Does anything at `p` (a foe, the boss) see the 3 by 3 round `h`, within `r` cells? By the checkpoint placer's line
@@ -1065,7 +1067,7 @@ export function populate(i: PopulateInput): Placed {
     // The boss: in the boss room (or the exit area), on Large and Huge maps or when asked.
     const bossArea = plan.boss ?? plan.exit;
     // Never on Easy unless asked.
-    if (!versus && bossArea !== null && (i.boss || ((i.size === 'large' || i.size === 'huge') && !gentle))) {
+    if (!versus && bossArea !== null && (i.boss || (isBigSize(i.size) && !gentle))) {
       const kit = kitOf(bossArea);
       const spot =
         bossAt && bossArea === bossArea0 && !thingAt(bossAt.x, bossAt.y)
@@ -1364,7 +1366,7 @@ export function populate(i: PopulateInput): Placed {
     ? 0
     : Math.round(
         RULES.complexity[i.complexity - 1].secrets *
-          (i.size === 'small' ? 0.7 : i.size === 'huge' ? 1.6 : i.size === 'large' ? 1.3 : 1) *
+          (i.size === 'small' ? 0.7 : i.size === 'massive' ? 1.9 : i.size === 'huge' ? 1.6 : i.size === 'large' ? 1.3 : 1) *
           i.personality.secrets *
           (tune?.secrets ?? 1),
       );
@@ -1837,9 +1839,11 @@ export function populate(i: PopulateInput): Placed {
 
   // ---------------------------------------------------------------- versus starts, horde entries
   if (i.mode === 'deathmatch' || i.mode === 'team' || (i.mode === 'horde' && i.hybrid)) {
-    const n = plan.mirrored ? Math.ceil(RULES.deathmatchStarts / 2) : RULES.deathmatchStarts;
+    // (ENV: as many as the players asked need, and spares; absent: 8, and 4 a side, as always.)
+    const vs = versusStarts(i.players);
+    const n = plan.mirrored ? Math.ceil(vs.dm / 2) : vs.dm;
     placeSpread('start_dm', n);
-    if (i.mode === 'team') placeSpread('start_red', RULES.teamStarts, true);
+    if (i.mode === 'team') placeSpread('start_red', vs.team, true);
   }
   if (i.mode === 'horde' || (i.mode === 'deathmatch' && i.hybrid)) {
     // Entries round the edge, far from the middle and from each other.

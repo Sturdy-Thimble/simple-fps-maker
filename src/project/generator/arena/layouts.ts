@@ -25,6 +25,8 @@ export interface LayoutInput {
   bigGate: boolean;
   /** Ceiling (height steps above the floor) where enemies walk: the theme's biggest enemy fits under it. */
   ceil: number;
+  /** ENV: how much roomier the arena is for its players than the size's usual number (rules.ts roominess); absent: 1. */
+  roomy?: number;
 }
 
 export interface Layout {
@@ -40,12 +42,16 @@ export interface Layout {
   supply: P[];
 }
 
-export const DM_SIZE: Record<SizeId, number> = { small: 42, medium: 52, large: 64, huge: 78 };
-export const HORDE_SIZE: Record<SizeId, number> = { small: 50, medium: 60, large: 72, huge: 86 };
-export const TEAM_SIZE: Record<SizeId, [number, number]> = { small: [62, 38], medium: [74, 44], large: [88, 52], huge: [104, 62] };
-const BELT: Record<SizeId, number> = { small: 6, medium: 8, large: 10, huge: 12 };
+export const DM_SIZE: Record<SizeId, number> = { small: 42, medium: 52, large: 64, huge: 78, massive: 94 };
+export const HORDE_SIZE: Record<SizeId, number> = { small: 50, medium: 60, large: 72, huge: 86, massive: 102 };
+export const TEAM_SIZE: Record<SizeId, [number, number]> = { small: [62, 38], medium: [74, 44], large: [88, 52], huge: [104, 62], massive: [124, 74] };
+const BELT: Record<SizeId, number> = { small: 6, medium: 8, large: 10, huge: 12, massive: 14 };
 /** Horde supply points by size. */
-export const SUPPLY: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 5 };
+export const SUPPLY: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 5, massive: 6 };
+
+/** ENV: a team arena's sides made roomier for its players, kept even (the halves mirror). */
+export const roomier = ([w, h]: readonly [number, number], roomy = 1): [number, number] =>
+  roomy === 1 ? [w, h] : [2 * Math.round((w * roomy) / 2), 2 * Math.round((h * roomy) / 2)];
 
 export type Side = Gate['side'];
 
@@ -468,7 +474,7 @@ export function hubArena(i: LayoutInput): Layout {
   const { rng, style } = i;
   const horde = i.mode === 'horde';
   const gated = horde || i.gates > 0;
-  const S = (horde ? HORDE_SIZE : DM_SIZE)[i.size];
+  const S = Math.round((horde ? HORDE_SIZE : DM_SIZE)[i.size] * (i.roomy ?? 1));
   const W = S + 2 * rng.int(-2, 2);
   const H = S + 2 * rng.int(-2, 2);
   const b = new Board(W, H);
@@ -773,7 +779,7 @@ function sideOf(b: Board, reg: number): Side {
 /** Team arenas: built on the left half (red), mirrored. */
 export function teamArena(i: LayoutInput): Layout {
   const { rng, style } = i;
-  const [W0, H0] = TEAM_SIZE[i.size];
+  const [W0, H0] = roomier(TEAM_SIZE[i.size], i.roomy);
   const W = W0 + 2 * rng.int(-1, 1);
   const H = H0 + 2 * rng.int(-1, 1);
   const b = new Board(W, H);

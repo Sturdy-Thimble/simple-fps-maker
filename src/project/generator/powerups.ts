@@ -69,7 +69,7 @@ export interface PowerPlaceResult {
 }
 
 /** How many a map of each size gets for 30 or 60 seconds. */
-const BASE: Record<SizeId, number> = { small: 2, medium: 3, large: 4, huge: 5 };
+const BASE: Record<SizeId, number> = { small: 2, medium: 3, large: 4, huge: 5, massive: 6 };
 
 /** How many power-ups: shorter durations a few more, longer ones fewer, never none. */
 export function powerCount(size: SizeId, lasts: PowerDuration): number {

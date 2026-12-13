@@ -247,7 +247,9 @@ export function scoreLevel(level: Level, mode: GenMode = 'campaign', difficulty:
 
   // Pacing: enemies few near the start, more towards the end (campaign and co-op).
   const foes = things.filter((t) => isEnemy(t.type) && dist[at(t)] >= 0);
-  const far = Math.max(1, ...Array.from(dist));
+  // (A loop, not a spread: a tall map's distances are too many for one call's arguments.)
+  let far = 1;
+  for (let k = 0; k < dist.length; k++) if (dist[k] > far) far = dist[k];
   let pacing = 0.7;
   if (!versus && foes.length >= 3) {
     const bins = [0, 0, 0, 0, 0];

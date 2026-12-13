@@ -272,7 +272,7 @@ const STRICT = process.env.DQA_NAV_STRICT === '1';
 const BT_LONG = 30;
 const BT_SHARE = 0.25;
 const ROOMS_MAX = 2;
-const KEY_CAP: Record<SizeId, number> = { small: 1, medium: 1, large: 2, huge: 2 };
+const KEY_CAP: Record<SizeId, number> = { small: 1, medium: 1, large: 2, huge: 2, massive: 2 };
 
 const THEMES = [
   'horror',

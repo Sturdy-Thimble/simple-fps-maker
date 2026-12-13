@@ -155,7 +155,14 @@ export interface RepairResult {
  * Move unfair starts to fair open floor. `reach`: is a cell somewhere players can walk to (the generator's own reach
  * test). Team maps (`mirrored`): only red starts and left-half deathmatch starts are moved, each with its mirrored twin.
  */
-export function repairStarts(f: Floor, plan: Plan | null, mirrored: boolean, reach: (x: number, y: number) => boolean): RepairResult {
+export function repairStarts(
+  f: Floor,
+  plan: Plan | null,
+  mirrored: boolean,
+  reach: (x: number, y: number) => boolean,
+  /** ENV: the fewest starts of each kind to keep for the players asked (absent: KEEP, as always). */
+  keepOf?: Record<string, number>,
+): RepairResult {
   const W = f.width;
   const H = f.height;
   let things = f.things.map((t) => ({ ...t }));
@@ -300,7 +307,7 @@ export function repairStarts(f: Floor, plan: Plan | null, mirrored: boolean, rea
     const t = things.find((o) => o.id === r.id);
     if (!t || (mirrored && (t.type === 'start_blue' || t.x >= W / 2))) continue;
     // Team maps keep fewer deathmatch starts (6): deathmatch is their second use, and half the map is mirrored.
-    const keep = mirrored && t.type === 'start_dm' ? 6 : (KEEP[t.type] ?? 0);
+    const keep = keepOf?.[t.type] ?? (mirrored && t.type === 'start_dm' ? 6 : (KEEP[t.type] ?? 0));
     if (things.filter((o) => o.type === t.type).length - (mirrored ? 2 : 1) < keep) continue;
     const now = startReport(floorNow(), plan).find((q) => q.id === t.id);
     if (!now || badness(now) === 0) continue;
@@ -329,7 +336,7 @@ export function whyText(r: Pick<StartReport, 'seenBy' | 'deadEnd' | 'power' | 'n
 }
 
 /** Repair the starts on a generated floor (the first floor of `level`): reach is worked out from the player start. */
-export function fairStartsOn(level: Level, floor: Floor, plan: Plan | null): RepairResult {
+export function fairStartsOn(level: Level, floor: Floor, plan: Plan | null, keepOf?: Record<string, number>): RepairResult {
   const lv = { ...level, floors: [floor, ...level.floors.slice(1)] };
   const space = buildSpace(lv);
   const start = floor.things.find((t) => t.type === 'player_start');
@@ -344,7 +351,7 @@ export function fairStartsOn(level: Level, floor: Floor, plan: Plan | null): Rep
       };
     }
   }
-  const r = repairStarts(floor, plan, !!plan?.mirrored, reach);
+  const r = repairStarts(floor, plan, !!plan?.mirrored, reach, keepOf);
   // MPH: the hill, control points and flags for team matches, fair from the starts as they now are.
   return OBJECTIVE_PASS.on ? { ...r, floor: placeObjectives(r.floor, !!plan?.mirrored, reach).floor } : r;
 }

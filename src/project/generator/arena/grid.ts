@@ -19,6 +19,7 @@ import {
   HORDE_SIZE,
   SUPPLY,
   TEAM_SIZE,
+  roomier,
   bowl,
   buttresses,
   connect,
@@ -120,11 +121,11 @@ export function gridArena(i: LayoutInput, form: GridForm): Layout {
   let W: number;
   let H: number;
   if (team) {
-    const [W0, H0] = TEAM_SIZE[i.size];
+    const [W0, H0] = roomier(TEAM_SIZE[i.size], i.roomy);
     W = W0 + 2 * rng.int(-1, 1);
     H = H0 + 2 * rng.int(-1, 1);
   } else {
-    const S = (horde ? HORDE_SIZE : DM_SIZE)[i.size];
+    const S = Math.round((horde ? HORDE_SIZE : DM_SIZE)[i.size] * (i.roomy ?? 1));
     const stretch = rng.pick([0.8, 1, 1, 1.25]);
     W = Math.round(S * Math.sqrt(stretch));
     H = Math.round(S / Math.sqrt(stretch));

@@ -11,14 +11,14 @@ import type { Plan } from '../plan';
 import { placeKindById, placeKindsFor, type PlaceKind } from '../places';
 import type { SettingId, ThemeProfile } from '../themes';
 import { pickStyle } from '../horde';
-import { RULES, type SizeId } from '../rules';
+import { RULES, roominess, type SizeId } from '../rules';
 import { arenaBuild } from './build';
 import { gridArena } from './grid';
 import { hubArena, teamArena, type ArenaMode, type Layout } from './layouts';
 import { styleFor, type ArenaStyle } from './styles';
 
 /** Horde entries MPH's pass wants by size (horde.ts ENTRIES); a gate more than that, so it has a choice. */
-const ENTRIES: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 6 };
+const ENTRIES: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 6, massive: 6 };
 
 export interface ArenaSetup {
   plan: Plan;
@@ -44,6 +44,8 @@ export interface ArenaSetupInput {
   /** A proper name for the place (a campaign's "St. Norovawick Hospital"). */
   placeName?: string;
   hordeStyle?: string;
+  /** ENV: the players it is made for (absent: as the size suits). */
+  players?: number;
   /** A deathmatch map that is a horde map too: it gets the horde gates. */
   hybrid?: boolean;
   code: string;
@@ -70,7 +72,8 @@ export function arenaSetup(i: ArenaSetupInput): ArenaSetup {
   const style = styleFor(i.theme.id, place, (l) => rng.fork('style').pick(l));
   const hordeStyle = i.mode === 'horde' ? pickStyle(i.hordeStyle, i.rng.fork('horde-style')) : null;
   const gates = i.mode === 'horde' || (i.mode === 'deathmatch' && i.hybrid) ? Math.min(6, ENTRIES[i.size] + (hordeStyle === 'barricade' ? 1 : 0) + 1) : 0;
-  const input = { mode: i.mode, size: i.size, style, rng: rng.fork('layout'), gates, bigGate: hordeStyle === 'boss', ceil: enemyCeiling(kit) };
+  const roomy = roominess(i.mode, i.size, i.players);
+  const input = { mode: i.mode, size: i.size, style, rng: rng.fork('layout'), gates, bigGate: hordeStyle === 'boss', ceil: enemyCeiling(kit), ...(roomy !== 1 ? { roomy } : {}) };
   // The form, from the style (so from the theme and the place) and the code.
   const form = rng.fork('form').pick(style.forms);
   const layout = form !== 'hub' ? gridArena(input, form) : i.mode === 'team' ? teamArena(input) : hubArena(input);

@@ -5,6 +5,9 @@
  * - Town: separate buildings among streets, alleys and yards; some of them of two floors or more.
  * - City: bigger: blocks of buildings between streets that cross (intersections), sidewalks along the buildings,
  *   buildings of 2 to 5 floors and of varied footprints.
+ * - Skyscraper (ENV, owner 2026-12-13: "giant skyscrapers"): one tall building of 6 to 12 floors, stairwells on every
+ *   floor, each floor with its own purpose (lobby, offices, meeting rooms, plant, security, servers, the executive floor
+ *   and a roof terrace open to the sky): the Single building's way of building floors, taken higher.
  * Absent ("Auto"): the map is made exactly as before (the setting decides).
  *
  * The existing generator does the building: a structure only steers its setting, how much of the ground is built on,
@@ -16,14 +19,18 @@ import type { SizeId } from './rules';
 import type { Plan } from './plan';
 import type { StoreyPart } from './storeys';
 
-export type StructureId = 'building' | 'town' | 'city';
-export const STRUCTURE_IDS: readonly StructureId[] = ['building', 'town', 'city'];
+export type StructureId = 'building' | 'tower' | 'town' | 'city';
+export const STRUCTURE_IDS: readonly StructureId[] = ['building', 'tower', 'town', 'city'];
 export type BuildingDensity = 'few' | 'some' | 'many';
 export const DENSITY_IDS: readonly BuildingDensity[] = ['few', 'some', 'many'];
 
 export const STRUCTURE_INFO: Record<StructureId | 'auto', { name: string; hint: string }> = {
   auto: { name: 'Auto', hint: 'As the setting below decides (the generator as before).' },
   building: { name: 'Single building', hint: 'One building, 1 to 5 floors joined by stairs. Its rooms fit the place: a hospital, an office, a lab.' },
+  tower: {
+    name: 'Skyscraper',
+    hint: 'One tall building, 6 to 12 floors joined by stairwells: a lobby, offices, meeting rooms, plant, security and server floors, the executive floor and a roof terrace.',
+  },
   town: { name: 'Town', hint: 'Separate buildings with streets, alleys and yards between them; some have floors above.' },
   city: { name: 'City', hint: 'Blocks of buildings of 2 to 5 floors between crossing streets with sidewalks. Large or Huge.' },
 };
@@ -33,19 +40,35 @@ export const DENSITY_INFO: Record<BuildingDensity, { name: string; hint: string 
   many: { name: 'Many', hint: 'Built up: buildings almost everywhere, narrow ways between.' },
 };
 
-/** The most floors a structure's buildings get when none is asked (Single building: 3, Town: 3, City: 5). */
-export const DEFAULT_FLOORS: Record<StructureId, number> = { building: 3, town: 3, city: 5 };
+/** The most floors a structure's buildings get when none is asked (Single building: 3, Skyscraper: 8, Town: 3, City: 5). */
+export const DEFAULT_FLOORS: Record<StructureId, number> = { building: 3, tower: 8, town: 3, city: 5 };
 export const MAX_FLOORS = 5;
+/** ENV: a Skyscraper's floors (the ground counted). */
+export const MIN_TOWER_FLOORS = 6;
+export const MAX_TOWER_FLOORS = 12;
+/**
+ * ENV: a Skyscraper's floor plan is a tower's footprint, a size smaller than the map size asked (its floors make up the
+ * size: twelve Medium floors are more to explore than one Huge one); never under Medium (a Small plan has no room for
+ * stairwells). Its enemies and supplies follow the size asked.
+ */
+export const TOWER_FOOTPRINT: Record<SizeId, SizeId> = { small: 'medium', medium: 'medium', large: 'medium', huge: 'medium', massive: 'large' };
+/** ENV: the variations a Skyscraper gets (each is many floors, every one checked); the best is kept. */
+export const TOWER_TRIES = 3;
+/** The floors a structure can be asked for: [fewest, most]. */
+export function floorRange(s: StructureId): [number, number] {
+  return s === 'tower' ? [MIN_TOWER_FLOORS, MAX_TOWER_FLOORS] : [s === 'building' ? 1 : 2, MAX_FLOORS];
+}
 
 export const isStructure = (v: unknown): v is StructureId => (STRUCTURE_IDS as readonly unknown[]).includes(v);
 export const isDensity = (v: unknown): v is BuildingDensity => (DENSITY_IDS as readonly unknown[]).includes(v);
 export function cleanFloors(v: unknown, s: StructureId): number {
   const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.max(s === 'building' ? 1 : 2, Math.min(MAX_FLOORS, n)) : DEFAULT_FLOORS[s];
+  const [lo, hi] = floorRange(s);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : DEFAULT_FLOORS[s];
 }
 
 /** The setting a structure builds with. */
-export const STRUCTURE_SETTING: Record<StructureId, SettingId> = { building: 'indoor', town: 'town', city: 'town' };
+export const STRUCTURE_SETTING: Record<StructureId, SettingId> = { building: 'indoor', tower: 'indoor', town: 'town', city: 'town' };
 
 /**
  * STRUCT (owner, 2026-12-12: "unable to change the setting when setting it to building"): the settings each structure
@@ -55,6 +78,7 @@ export const STRUCTURE_SETTING: Record<StructureId, SettingId> = { building: 'in
  */
 export const STRUCTURE_SETTINGS: Record<StructureId, readonly SettingId[]> = {
   building: ['indoor', 'fortress', 'ruins', 'mixed'],
+  tower: ['indoor', 'ruins', 'mixed'],
   town: ['town', 'mixed', 'wilderness', 'fortress', 'ruins'],
   city: ['town', 'mixed', 'ruins'],
 };
@@ -67,7 +91,8 @@ export function structureSetting(s: StructureId, asked: SettingId | 'random' | u
 /** Why a setting cannot be chosen with a structure (for the Generate window), or null when it can. */
 export function settingClash(s: StructureId, setting: SettingId): string | null {
   if (STRUCTURE_SETTINGS[s].includes(setting)) return null;
-  if (s === 'building') return setting === 'town' ? 'A town of buildings is the Town structure.' : setting === 'arena' ? 'Arenas are for deathmatch maps.' : 'No rooms to stack floors on there.';
+  if (s === 'tower' && setting === 'fortress') return 'A skyscraper is a modern tower: Indoor, Ruins or Mixed.';
+  if (s === 'building' || s === 'tower') return setting === 'town' ? 'A town of buildings is the Town structure.' : setting === 'arena' ? 'Arenas are for deathmatch maps.' : 'No rooms to stack floors on there.';
   return setting === 'indoor' ? 'One indoor building is the Single building structure.' : setting === 'arena' ? 'Arenas are for deathmatch maps.' : 'No streets or buildings there.';
 }
 
@@ -75,13 +100,14 @@ export function settingClash(s: StructureId, setting: SettingId): string | null 
 export function sizeClash(s: StructureId | null, size: SizeId): string | null {
   if (s === 'city' && (size === 'small' || size === 'medium')) return 'A city is Large or Huge.';
   if (s === 'town' && size === 'small') return 'A town is Medium or bigger.';
+  if (s === 'tower' && size === 'small') return 'A skyscraper is Medium or bigger.';
   return null;
 }
 
 /** The smallest map size a structure is made at (a city is large: QA, "City: larger"). */
 export function structureSize(s: StructureId | undefined, size: SizeId): SizeId {
   if (s === 'city') return size === 'huge' ? 'huge' : 'large';
-  if (s === 'town' && size === 'small') return 'medium';
+  if ((s === 'town' || s === 'tower') && size === 'small') return 'medium';
   return size;
 }
 
@@ -95,10 +121,13 @@ export interface StoreyTarget {
   exact: boolean;
   /** City: the lower buildings lean taller (a town's lean lower). */
   taller: boolean;
+  /** ENV: a Skyscraper: its rooms keep going up floor after floor (a tower, not a stepped block). */
+  tower?: boolean;
 }
 
 export function storeyTarget(s: StructureId, floors: number, density: BuildingDensity): StoreyTarget {
   if (s === 'building') return { floors, share: 1, exact: true, taller: false };
+  if (s === 'tower') return { floors, share: 1, exact: true, taller: false, tower: true };
   const share = s === 'town' ? { few: 0.3, some: 0.45, many: 0.6 }[density] : { few: 0.55, some: 0.7, many: 0.85 }[density];
   return { floors, share, exact: false, taller: s === 'city' };
 }
@@ -166,6 +195,10 @@ export function structureLine(r: StructureReport): string {
     return r.tallest >= r.asked
       ? `Single building: ${r.tallest} floor${r.tallest === 1 ? '' : 's'}, joined by stairs (${r.multiFloor} stairwell${r.multiFloor === 1 ? '' : 's'}).`
       : `Single building: ${r.tallest} of the ${r.asked} floors asked fitted (the rest had no room for their stairs). Try another code or a bigger size.`;
+  if (r.kind === 'tower')
+    return r.tallest >= r.asked
+      ? `Skyscraper: ${r.tallest} floors, joined by stairwells (${r.multiFloor} going up), a roof terrace on top.`
+      : `Skyscraper: ${r.tallest} of the ${r.asked} floors asked fitted (the rest had no room for their stairs). Try another code or a bigger size.`;
   const name = r.kind === 'town' ? 'Town' : 'City';
   return `${name}: ${r.buildings} buildings, ${r.multiFloor} with floors above (the tallest ${r.tallest} floor${r.tallest === 1 ? '' : 's'}), ${r.outdoor} streets and yards${r.kind === 'city' ? `, ${r.intersections} crossings` : ''}.`;
 }

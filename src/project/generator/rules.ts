@@ -6,8 +6,12 @@ import type { Difficulty } from '../types';
 
 export type GenMode = 'campaign' | 'coop' | 'horde' | 'deathmatch' | 'team';
 export const GEN_MODES: readonly GenMode[] = ['campaign', 'coop', 'horde', 'deathmatch', 'team'];
-export type SizeId = 'small' | 'medium' | 'large' | 'huge';
-export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large', 'huge'];
+export type SizeId = 'small' | 'medium' | 'large' | 'huge' | 'massive';
+export const SIZE_IDS: readonly SizeId[] = ['small', 'medium', 'large', 'huge', 'massive'];
+/** ENV (owner, 2026-12-13): the sizes before Massive (Endless runs, the randomizer and saved settings keep to these). */
+export const CLASSIC_SIZES: readonly SizeId[] = ['small', 'medium', 'large', 'huge'];
+/** Large and bigger: the size checks that held for Large and Huge hold for Massive too. */
+export const isBigSize = (s: SizeId): boolean => s === 'large' || s === 'huge' || s === 'massive';
 
 export const MODE_INFO: Record<GenMode, { name: string; hint: string }> = {
   campaign: { name: 'Campaign', hint: 'One player, start to exit, with keys and a climax.' },
@@ -24,6 +28,8 @@ export const RULES = {
     medium: { name: 'Medium', minutes: '8–12 minutes', map: 64, plot: 14, fill: [0.5, 0.6, 0.72, 0.85, 1], enemies: 36, props: 180 },
     large: { name: 'Large', minutes: '15–25 minutes', map: 90, plot: 15, fill: [0.45, 0.55, 0.7, 0.82, 0.95], enemies: 64, props: 300 },
     huge: { name: 'Huge', minutes: '25+ minutes', map: 120, plot: 15, fill: [0.4, 0.5, 0.62, 0.75, 0.9], enemies: 100, props: 420 },
+    // ENV (owner, 2026-12-13: "massive industrial complexes"): more plots (more distinct areas and zones), not bigger empty ones.
+    massive: { name: 'Massive', minutes: '40+ minutes', map: 160, plot: 15, fill: [0.4, 0.5, 0.62, 0.75, 0.9], enemies: 140, props: 560 },
   },
   /** Complexity 1–5: keys, the share of extra links made (loops), height levels used, shapes, secrets. */
   complexity: [
@@ -135,7 +141,7 @@ export const RULES = {
   /** Versus maps. */
   deathmatchStarts: 8,
   teamStarts: 4,
-  hordeEntries: { small: 2, medium: 3, large: 4, huge: 6 } as Record<string, number>,
+  hordeEntries: { small: 2, medium: 3, large: 4, huge: 6, massive: 6 } as Record<string, number>,
   /** Encounter templates: when they are used and how big they are. Weights per role of the area. */
   encounters: {
     patrol: { weight: 3, squad: ['common', 'common', 'common'], note: 'A few weak enemies in open view.' },
@@ -169,6 +175,54 @@ export const RULES = {
   /** Campaign and co-op: a variation at least this alike (0 … 1, signature.ts) to a map made just before is passed over. */
   alike: 0.8,
 } as const;
+
+// ---------------------------------------------------------------- ENV: players (owner, 2026-12-13, sections 7 to 9)
+
+/**
+ * The size that suits a deathmatch, team or horde map for this many players (the Generate window's default when the
+ * players are set): deathmatch 2-4 Small, 5-8 Medium, 9-12 Large, 13-16 Huge; team a step roomier (both sides need
+ * room to move round each other); horde by how many hold out (1-2 Small, 3-4 Medium, 5-8 Large, more Huge). Campaign
+ * and co-op: Medium (co-op of five or more: Large).
+ */
+export function sizeForPlayers(mode: GenMode, players: number): SizeId {
+  const n = Math.max(1, Math.round(Number(players) || 1));
+  if (mode === 'deathmatch') return n <= 4 ? 'small' : n <= 8 ? 'medium' : n <= 12 ? 'large' : 'huge';
+  if (mode === 'team') return n <= 2 ? 'small' : n <= 6 ? 'medium' : n <= 10 ? 'large' : 'huge';
+  if (mode === 'horde') return n <= 2 ? 'small' : n <= 4 ? 'medium' : n <= 8 ? 'large' : 'huge';
+  return mode === 'coop' && n >= 5 ? 'large' : 'medium';
+}
+
+/** The players a versus or horde map of each size is laid out for (roominess is measured against it). */
+const NOMINAL_PLAYERS: Record<'deathmatch' | 'team' | 'horde', Record<SizeId, number>> = {
+  deathmatch: { small: 4, medium: 8, large: 12, huge: 16, massive: 16 },
+  team: { small: 4, medium: 8, large: 12, huge: 16, massive: 16 },
+  horde: { small: 2, medium: 4, large: 6, huge: 8, massive: 12 },
+};
+
+/**
+ * How much roomier (over 1) or tighter (under 1) an arena is laid out for its players than for the size's usual number:
+ * a few players on a big size are not lost in it, many on a small size not crammed (0.85 to 1.3). Absent players: 1.
+ */
+export function roominess(mode: GenMode, size: SizeId, players: number | undefined): number {
+  if (!players || (mode !== 'deathmatch' && mode !== 'team' && mode !== 'horde')) return 1;
+  const nominal = NOMINAL_PLAYERS[mode][size];
+  return Math.max(0.85, Math.min(1.3, 1 + (0.04 * (players - nominal)) / Math.max(1, nominal / 4)));
+}
+
+/**
+ * Deathmatch and team starts for this many players: every player a start and spares besides (so a respawn never has to
+ * share one), and each team side at least half the players and two more. Absent players: as always (8, and 4 a side).
+ */
+export function versusStarts(players: number | undefined): { dm: number; team: number } {
+  if (!players) return { dm: RULES.deathmatchStarts, team: RULES.teamStarts };
+  return { dm: Math.max(4, players + Math.max(2, Math.ceil(players / 2))), team: Math.max(3, Math.ceil(players / 2) + 2) };
+}
+
+/** The fewest starts kept when an unfair one cannot be moved, for this many players (absent: as always). */
+export function keepStarts(players: number | undefined): Record<string, number> | undefined {
+  if (!players) return undefined;
+  return { start_dm: Math.max(2, players), start_red: Math.max(1, Math.ceil(players / 2)), start_blue: Math.max(1, Math.ceil(players / 2)) };
+}
 
 export interface Supplies {
   amount: number;

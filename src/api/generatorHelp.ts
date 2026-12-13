@@ -15,7 +15,7 @@ const GEN_FIELDS: HelpArg[] = [
     "'campaign'",
   ),
   opt('setting', "'random' | 'indoor' | 'town' | 'wilderness' | 'caves' | 'fortress' | 'ruins' | 'arena' | 'mixed'", 'The kind of place.', "'random'"),
-  opt('size', "'small' | 'medium' | 'large' | 'huge'", 'How big, and how long it plays (about 4, 10, 20 and 25+ minutes).', "'medium'"),
+  opt('size', "'small' | 'medium' | 'large' | 'huge' | 'massive'", 'How big, and how long it plays (about 4, 10, 20, 25+ and 40+ minutes).', "'medium'"),
   opt('complexity', 'integer', '1 (simple: one level, clear paths) to 5 (epic: keys, loops, heights, secrets).', '3'),
   opt('difficulty', "'easy' | 'medium' | 'hard' | 'insane'", 'How many and how tough the enemies are (supplies follow).', "'medium'"),
   opt('weapons', "'theme' | 'game' | 'any'", "Weapons that fit the theme, only your game's, or any.", "'theme'"),
@@ -74,11 +74,11 @@ const GEN_FIELDS: HelpArg[] = [
   ),
   opt(
     'structure',
-    "'auto' | 'building' | 'town' | 'city'",
-    "What the map is built as: 'building' (one building of `floors` floors joined by stairs, its rooms after the place: a hospital, an office), 'town' (separate buildings among streets, alleys and yards, some with floors above) or 'city' (blocks of buildings of 2 to `floors` floors between crossing streets with sidewalks; Large or Huge). It sets the setting. Floors above are built on campaign and co-op maps.",
+    "'auto' | 'building' | 'tower' | 'town' | 'city'",
+    "What the map is built as: 'building' (one building of `floors` floors joined by stairs, its rooms after the place: a hospital, an office), 'tower' (a skyscraper of 6 to 12 floors: a lobby, offices, meeting, plant, security and server floors, the executive floor and a roof terrace), 'town' (separate buildings among streets, alleys and yards, some with floors above) or 'city' (blocks of buildings of 2 to `floors` floors between crossing streets with sidewalks; Large or Huge). It sets the setting. Floors above are built on campaign and co-op maps.",
     "'auto' (as the setting decides)",
   ),
-  opt('floors', 'number', "With structure: a Single building's floors (1 to 5); a Town's or City's tallest building's (2 to 5).", '3 (City: 5)'),
+  opt('floors', 'number', "With structure: a Single building's floors (1 to 5); a Skyscraper's (6 to 12); a Town's or City's tallest building's (2 to 5).", '3 (Skyscraper: 8, City: 5)'),
   opt('buildings', "'few' | 'some' | 'many'", "With structure 'town' or 'city': how much of the ground is built on.", "'some'"),
 ];
 /** CKGEN (checkpoint spec Blocks 5-6): the checkpoint behavior, for the calls that add campaign or co-op maps. */

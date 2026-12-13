@@ -8,7 +8,7 @@ import { hashString, Rng } from '../../music/rng';
 import { WEATHER_KINDS, type Difficulty } from '../types';
 import { allThemes } from './catalog';
 import { normalizeOptions, type GenOptions, type LightMood, type WeaponChoice } from './index';
-import { GEN_MODES, SIZE_IDS, type SizeId } from './rules';
+import { CLASSIC_SIZES, GEN_MODES, type SizeId } from './rules';
 import { SETTING_IDS } from './themes';
 
 /** Settings the randomizer can be told to leave alone. */
@@ -59,7 +59,8 @@ export function randomOptions(base: Partial<GenOptions>, locks: readonly LockKey
   const themeByChance = lock.has('theme') ? !!b.themeByChance : true;
   const profile = themes.find((t) => t.id === theme) ?? themes[0];
   const versus = mode !== 'campaign' && mode !== 'coop';
-  const sizes: SizeId[] = wild > 0.6 ? [...SIZE_IDS] : ['small', 'medium', 'medium', 'large'];
+  // (ENV: the sizes before Massive, so a random map's code still makes the map it made.)
+  const sizes: SizeId[] = wild > 0.6 ? [...CLASSIC_SIZES] : ['small', 'medium', 'medium', 'large'];
   return normalizeOptions({
     ...b,
     mode,

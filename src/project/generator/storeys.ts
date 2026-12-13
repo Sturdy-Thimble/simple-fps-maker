@@ -117,13 +117,13 @@ export const STOREY_SWITCH = {
 };
 
 /** The chance that a map gets any storey, by size (complexity 3; each step of complexity adds 0.1). */
-const CHANCE: Record<SizeId, number> = { small: 0.3, medium: 0.55, large: 0.8, huge: 0.9 };
+const CHANCE: Record<SizeId, number> = { small: 0.3, medium: 0.55, large: 0.8, huge: 0.9, massive: 0.9 };
 /**
  * S2 (with stacking: the owner's priority, most medium and large maps of buildings with a building of two floors or
  * more): likelier, and the stairs may cross the rooms' walking lanes away from their doorways (the checks keep every
  * place reachable as before).
  */
-const CHANCE_S2: Record<SizeId, number> = { small: 0.3, medium: 0.85, large: 0.92, huge: 0.95 };
+const CHANCE_S2: Record<SizeId, number> = { small: 0.3, medium: 0.85, large: 0.92, huge: 0.95, massive: 0.95 };
 /**
  * V5 (owner spec 4: a mix of single-floor, multi-floor, underground and indoor/outdoor missions): how often a setting
  * gets floors above, against buildings. Caves and the wilds mostly stay on one floor (their height is the sunken and
@@ -131,7 +131,7 @@ const CHANCE_S2: Record<SizeId, number> = { small: 0.3, medium: 0.85, large: 0.9
  */
 const SETTING_SHARE: Record<SettingId, number> = { indoor: 1, fortress: 1, town: 0.9, mixed: 0.9, ruins: 0.6, wilderness: 0.35, caves: 0.3, arena: 0 };
 /** The most rooms with a storey, by size. */
-const MOST: Record<SizeId, number> = { small: 1, medium: 2, large: 3, huge: 4 };
+const MOST: Record<SizeId, number> = { small: 1, medium: 2, large: 3, huge: 4, massive: 5 };
 /** Rooms more likely to get a storey first (a key room's key can go upstairs; the start room last). */
 const ROLE_ORDER: Record<string, number> = { key: 0, hub: 1, exit: 1, side: 2, path: 2, mid: 2, base: 3, boss: 3, start: 4 };
 /**
@@ -170,14 +170,14 @@ const HEIGHT_BY_COMPLEXITY: Record<number, readonly [number, number][]> = {
   ],
 };
 /** LVX: Standard (complexity 2): now and then one room with a floor above on a medium map or bigger, never on a small one. */
-const CHANCE_SIMPLE: Record<SizeId, number> = { small: 0, medium: 0.35, large: 0.5, huge: 0.6 };
+const CHANCE_SIMPLE: Record<SizeId, number> = { small: 0, medium: 0.35, large: 0.5, huge: 0.6, massive: 0.6 };
 /** S1: the most floors a building gets, by map size and by setting (caves and the wilds stay low). */
-const MOST_FLOORS: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 5 };
+const MOST_FLOORS: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 5, massive: 5 };
 const SETTING_FLOORS: Record<SettingId, number> = { indoor: 5, fortress: 5, town: 4, mixed: 4, ruins: 3, wilderness: 2, caves: 2, arena: 1 };
 /** The chance that a floor above gets a roof on top (maps with outdoor parts only), by size. */
-const ROOF_CHANCE: Record<SizeId, number> = { small: 0, medium: 0.25, large: 0.4, huge: 0.5 };
+const ROOF_CHANCE: Record<SizeId, number> = { small: 0, medium: 0.25, large: 0.4, huge: 0.5, massive: 0.5 };
 /** The chance that a map with a floor above gets a bridge from it to a new floor above another room, by size. */
-const BRIDGE_CHANCE: Record<SizeId, number> = { small: 0, medium: 0.3, large: 0.5, huge: 0.6 };
+const BRIDGE_CHANCE: Record<SizeId, number> = { small: 0, medium: 0.3, large: 0.5, huge: 0.6, massive: 0.6 };
 /** The longest bridge (cells between the two rooms' walls). */
 const MAX_BRIDGE = 10;
 /** Height of an upper floor's room (floor to ceiling, height steps). */

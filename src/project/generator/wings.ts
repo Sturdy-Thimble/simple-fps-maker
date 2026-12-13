@@ -61,6 +61,8 @@ const TALL = 16;
 const SECOND_STAIRS = 5;
 /** How likely a room of the wing goes on up to the next floor (floor 3 and up; floor 2 always). */
 const GOES_UP = 0.8;
+/** ENV: a Skyscraper's rooms go up nearly always (a tower stays a tower; now and then a floor steps in). */
+const TOWER_GOES_UP = 0.94;
 /** How likely a second way between two rooms on one floor is made (a loop). */
 const LOOP = 0.55;
 /** A wing of one room gets a floor above only when it has this many cells to stand on (else it is a box up a stair). */
@@ -426,7 +428,7 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
           const to = done.has(j.a) ? j.b : j.a;
           if (done.has(to)) continue;
           const A = plan.areas[to];
-          if (k > 1 && (!at.has(key(k - 1, to)) || !rng.chance(GOES_UP))) continue;
+          if (k > 1 && (!at.has(key(k - 1, to)) || !rng.chance(target.tower ? TOWER_GOES_UP : GOES_UP))) continue;
           const after = connect(at.has(key(k, to)) ? stack : plate(stack, k, A), k, j);
           // (Its own: the wing's rooms and the ways up here, so a step through an earlier doorway is no leak.)
           const v: Base | string = verify(shell, base, after, k, ownOf(wing, W, [...mineWays, ...j.cells]), new Set(), -1, built, startCell);

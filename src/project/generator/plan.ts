@@ -9,7 +9,7 @@
 import type { Rng } from '../../music/rng';
 import { KEY_COLORS, type KeyColor, type Rect } from '../types';
 import type { SettingId } from './themes';
-import { RULES, type GenMode, type SizeId } from './rules';
+import { RULES, isBigSize, type GenMode, type SizeId } from './rules';
 import type { LayoutId, Personality } from './archetypes';
 import { CITY_PARKS, TOWN_ROOMS, cityStreet, type BuildingDensity, type StructureId } from './structure';
 
@@ -544,7 +544,7 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
   if (formed) {
     // (Large and Huge fill to the size; Medium to most of it; Small not at all: a full fill turns every outline on a
     // small grid into the same block.)
-    const large = o.size === 'large' || o.size === 'huge';
+    const large = isBigSize(o.size);
     const keysHere = Math.min(RULES.complexity[o.complexity - 1].keys, o.route === 'straightforward' ? (large ? 2 : 1) : o.route === 'exploring' ? (large ? 3 : 2) : 3);
     const need = Math.max(large ? want : o.size === 'medium' ? Math.round(want * 0.6) : 0, keysHere * 3 + (o.complexity >= 2 ? 2 : 0) + (o.big ?? 0));
     const at = (k: string) => ({ c: Number(k.split(',')[0]), r: Number(k.split(',')[1]) });
@@ -618,8 +618,8 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
   // Two-plot halls (rooms and caverns), side by side or one above the other, not across the mirror line: the map's
   // anchor spaces, much bigger than the rest.
   const bigWanted =
-    (mirrored || sketched ? 0 : o.complexity >= 3 && (o.size === 'large' || o.size === 'huge') ? 2 : o.complexity >= 2 ? 1 : 0) +
-    (o.dense && !mirrored && !sketched ? (o.big ?? 0) + (o.size === 'large' || o.size === 'huge' ? 1 : 0) : 0);
+    (mirrored || sketched ? 0 : o.complexity >= 3 && (isBigSize(o.size)) ? 2 : o.complexity >= 2 ? 1 : 0) +
+    (o.dense && !mirrored && !sketched ? (o.big ?? 0) + (isBigSize(o.size) ? 1 : 0) : 0);
   const pairs: [Plot, Plot][] = [];
   for (const k of order) {
     const [c, r] = k.split(',').map(Number);
@@ -783,7 +783,7 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
   // (Places count plots, not areas: their halls and courtyards take two to four plots, and a zone of a hall and a room
   // is enough there.)
   const units = o.dense ? reached.reduce((n, a) => n + a.plots.length, 0) : reached.length;
-  const bigMap = o.size === 'large' || o.size === 'huge';
+  const bigMap = isBigSize(o.size);
   const routeKeys = o.route === 'straightforward' ? (bigMap ? 2 : 1) : o.route === 'exploring' ? (bigMap ? 3 : 2) : 3;
   const keyCount = versus ? 0 : Math.max(0, Math.min(routeKeys, RULES.complexity[o.complexity - 1].keys, Math.floor(units / (o.dense ? 2.5 : 3)), reached.length - 1));
   let zones = 1;
@@ -959,7 +959,7 @@ export function planMap(o: PlanInput, rng: Rng): Plan {
     // Loops: outdoor ground next to outdoor ground is always open; other edges by the complexity's share.
     // Straightforward: a few small loops on the whole map for flavour (two, three on Large), never a waffle of open ground.
     const plain = o.route === 'straightforward' && !versus;
-    const cap = plain ? (o.size === 'large' || o.size === 'huge' ? 3 : 2) : Infinity;
+    const cap = plain ? (isBigSize(o.size) ? 3 : 2) : Infinity;
     let made = plain ? loopsMade : 0;
     const extra: [number, number][] = [];
     const yards: [number, number][] = [];

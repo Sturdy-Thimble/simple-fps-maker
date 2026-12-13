@@ -35,7 +35,7 @@ import { CHECKPOINT_DENSITIES, isDensity } from '../project/checkpointgen/densit
 import { ENEMY_DENSITIES, isEnemyDensity } from '../project/generator/rules';
 import { isRespawnChoice, withRespawn, type RespawnChoice } from '../project/checkpointgen/respawn';
 import { POWER_DURATIONS, isDuration } from '../project/powers';
-import { DENSITY_IDS, STRUCTURE_IDS, isStructure } from '../project/generator/structure';
+import { DENSITY_IDS, STRUCTURE_IDS, floorRange, isStructure } from '../project/generator/structure';
 import { AMOUNT_IDS, LIQUID_KINDS, MAX_PLAYERS, MIN_PLAYERS, UNDERGROUND_IDS, UNDERGROUND_KINDS, isAmount, isLiquidKind, isUnderground, isUndergroundKind } from '../project/generator/envgen';
 
 /** What each option means, in plain words (sfm.generator.options().explain). */
@@ -45,7 +45,7 @@ export const OPTION_HELP: Record<keyof GenOptions, string> = {
     "True when the theme was left to chance (randomMap, Endless) rather than picked. With weapons 'theme' (as with theme 'random'), the weapons are then a random mix from any theme.",
   mode: 'What the map is for: campaign (start to exit), coop, horde (waves), deathmatch (everyone for themselves) or team (red against blue, mirrored).',
   setting: "The kind of place: indoor, town, wilderness, caves, fortress, ruins, arena, mixed, or 'random' (one that suits the theme).",
-  size: 'small, medium, large or huge: how big the map is and how long it plays.',
+  size: 'small, medium, large, huge or massive: how big the map is and how long it plays (massive: 40+ minutes, many distinct areas).',
   complexity: '1 (simple: one level, clear paths) to 5 (epic: many keys, loops, heights and secrets).',
   difficulty: 'easy, medium, hard or insane: how many and how tough the enemies are, and the supplies for them.',
   weapons: 'theme (fit the theme), game (only weapons your game already uses) or any.',
@@ -73,8 +73,8 @@ export const OPTION_HELP: Record<keyof GenOptions, string> = {
     "Campaign and co-op: 'straightforward' (the default: one clear main way, few keys, each near the way on), 'exploring' (more side rooms, still clear) or 'complex' (more keys, loops and backtracking).",
   breadcrumbs: 'Campaign and co-op: a trail of small health vials along the way on (off unless true). The rest of the map stays the same.',
   structure:
-    "What the map is built as: 'building' (one building of `floors` floors, 1 to 5, joined by stairs), 'town' (separate buildings among streets, alleys and yards, some with floors above) or 'city' (blocks of buildings of 2 to `floors` floors between crossing streets with sidewalks; Large or Huge). It sets the setting. Floors above are built on campaign and co-op maps. Left out or 'auto': the map is made exactly as before.",
-  floors: "With structure: a Single building's floors (1 to 5, default 3); a Town's or City's tallest building's (2 to 5; default 3 and 5).",
+    "What the map is built as: 'building' (one building of `floors` floors, 1 to 5, joined by stairs), 'tower' (a skyscraper of 6 to 12 floors, each floor with its own purpose, a roof terrace on top), 'town' (separate buildings among streets, alleys and yards, some with floors above) or 'city' (blocks of buildings of 2 to `floors` floors between crossing streets with sidewalks; Large or Huge). It sets the setting. Floors above are built on campaign and co-op maps. Left out or 'auto': the map is made exactly as before.",
+  floors: "With structure: a Single building's floors (1 to 5, default 3); a Skyscraper's (6 to 12, default 8); a Town's or City's tallest building's (2 to 5; default 3 and 5).",
   buildings: "With structure 'town' or 'city': how much is built on: 'few' (more squares and yards), 'some' (the default) or 'many'.",
   notes:
     'False: no notes or documents to read on the map (gameplay only; add your own story afterwards). Left out or true: the map is made exactly as before.',
@@ -142,9 +142,11 @@ const options = (raw: unknown, call: string): Partial<GenOptions> => {
   }
   // STRUCT: Single building / Town / City, its floors and how built up.
   if (o.structure !== undefined && o.structure !== 'auto' && !isStructure(o.structure))
-    bad(`${call}: structure ${shown(o.structure)} is not one: ${STRUCTURE_IDS.join(', ')} or 'auto'.`, "Use structure: 'building' (or 'town', 'city').");
-  if (o.floors !== undefined && !(typeof o.floors === 'number' && Number.isInteger(o.floors) && o.floors >= 1 && o.floors <= 5))
-    bad(`${call}: floors ${shown(o.floors)} is not a whole number from 1 to 5.`, 'Use floors: 3.');
+    bad(`${call}: structure ${shown(o.structure)} is not one: ${STRUCTURE_IDS.join(', ')} or 'auto'.`, "Use structure: 'building' (or 'tower', 'town', 'city').");
+  // (ENV: a Skyscraper's floors are 6 to 12; every other structure's 1 to 5.)
+  const [fLo, fHi] = o.structure === 'tower' ? floorRange('tower') : [1, 5];
+  if (o.floors !== undefined && !(typeof o.floors === 'number' && Number.isInteger(o.floors) && o.floors >= fLo && o.floors <= fHi))
+    bad(`${call}: floors ${shown(o.floors)} is not a whole number from ${fLo} to ${fHi}.`, o.structure === 'tower' ? 'Use floors: 8.' : 'Use floors: 3.');
   if (o.buildings !== undefined && !(DENSITY_IDS as readonly unknown[]).includes(o.buildings))
     bad(`${call}: buildings ${shown(o.buildings)} is not one: ${DENSITY_IDS.join(', ')}.`, "Use buildings: 'some' (or 'few', 'many').");
   // ENV: liquids, pits, levels under the map, players ('off' is accepted and means none).

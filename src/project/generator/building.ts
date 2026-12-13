@@ -23,7 +23,7 @@ import { decorationProps } from '../../assets/builtin';
 import type { Rng } from '../../music/rng';
 import { placeThing, wallSides } from '../ops';
 import { bodyReaches, furnishLayout, getRoomPreset, solidRadius } from '../presets';
-import { OPEN, type Floor, type Thing } from '../types';
+import { OPEN, SKY, type Floor, type Thing } from '../types';
 import type { Built } from './geometry';
 import { badFoeCell, START_NEAR } from './enemyCheck';
 import { placeKindById } from './places';
@@ -126,6 +126,37 @@ const GROUND_STYLE: Readonly<Record<string, Readonly<Record<string, string>>>> =
   hotel: { hotel_room: 'guest_room' },
 };
 
+/**
+ * ENV (owner, 2026-12-13: "Skyscrapers: ground-floor lobbies, offices, conference rooms, maintenance floors, security
+ * rooms, server rooms, upper-floor combat areas, rooftop access"): a skyscraper's floors above the lobby, in turn. Every
+ * fourth floor is a plant floor (towerRoleOf) and the top is the executive floor with the roof terrace.
+ */
+const SKYSCRAPER: Identity = {
+  floors: [
+    { name: 'Open-plan offices', rooms: ['office', 'office', 'cafeteria', 'bathroom'] },
+    { name: 'Conference floor', rooms: ['office', 'library', 'cafeteria', 'bathroom'] },
+    { name: 'Security floor', rooms: ['security', 'office', 'locker_room', 'storage'] },
+    { name: 'Open-plan offices', rooms: ['office', 'office', 'storage', 'bathroom'] },
+    { name: 'IT and servers', rooms: ['server', 'office', 'storage', 'control'] },
+    { name: 'Trading floor', rooms: ['office', 'office', 'cafeteria', 'security'] },
+  ],
+  top: { name: 'Executive floor and roof', rooms: ['command', 'office', 'observation_deck'] },
+};
+/** A skyscraper's plant floor (lifts' machinery, water tanks, ducts): every fourth floor. */
+const PLANT: FloorRole = { name: 'Maintenance and plant', rooms: ['maintenance', 'generator', 'storage', 'control'] };
+/** A skyscraper's identity: its place's own when it is a tall one people know (a hotel, a hospital, a lab), else offices. */
+export function towerIdentityOf(placeId: string | undefined): Identity {
+  const own = placeId ? IDENTITIES[placeId] : undefined;
+  return own && placeId !== 'office_tower' ? own : SKYSCRAPER;
+}
+/** The role of floor k of a skyscraper `count` floors tall: plant every fourth floor, the identity's floors in turn between. */
+export function towerRoleOf(id: Identity, k: number, count: number): FloorRole {
+  if (k === count - 1) return id.top;
+  if (k % 4 === 0) return PLANT;
+  const n = k - 1 - Math.floor(k / 4);
+  return id.floors[n % id.floors.length];
+}
+
 /** The room style a building's ground-floor room takes (its place's own style when there is no swap). */
 export function groundStyleOf(placeId: string | undefined, style: string): string {
   return (placeId && GROUND_STYLE[placeId]?.[style]) || style;
@@ -174,6 +205,8 @@ export interface BuildingInput {
   straightforward: boolean;
   /** Take keys up the stairs (a Single building; towns and cities keep theirs where they are). */
   keys: boolean;
+  /** ENV: a Skyscraper: its floors' roles (towerRoleOf) and a roof terrace open to the sky on the top floor. */
+  tower?: boolean;
 }
 
 export interface BuildingResult {
@@ -203,7 +236,7 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
   const groundStyles = [...new Set(plan.areas.filter((a) => a.kind === 'room').map((a) => built.looks[a.id]?.preset))].filter(
     (x): x is string => !!x && !!getRoomPreset(x),
   );
-  const id = identityOf(i.placeId, groundStyles);
+  const id = i.tower ? towerIdentityOf(i.placeId) : identityOf(i.placeId, groundStyles);
   const upper = i.upper.slice();
   let ground = i.ground;
   const roles: string[] = [];
@@ -225,7 +258,7 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
   const allCells =
     upper.reduce((s, f, n) => s + i.parts.filter((p) => p.floor === n + 1).reduce((t, p) => t + roomCells(plan.areas[p.area], f).length, 0), 0) || 1;
   for (let k = 1; k < count; k++) {
-    const role = roleOf(id, k, count);
+    const role = i.tower ? towerRoleOf(id, k, count) : roleOf(id, k, count);
     const styles = real(role.rooms).length ? real(role.rooms) : groundStyles;
     roles.push(role.name);
     let f = upper[k - 1];
@@ -233,8 +266,11 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
     const here = i.parts.filter((p) => p.floor === k).sort((p, q) => roomCells(plan.areas[q.area], f).length - roomCells(plan.areas[p.area], f).length);
     // (The biggest room takes the role's first style; the rest in turn from a shuffled start, so floors differ.)
     const offset = styles.length > 1 ? rng.int(0, styles.length - 1) : 0;
+    // ENV: a skyscraper's top floor: its biggest room no stairs come up into is a roof terrace open to the sky (the
+    // stairs' own room when there is no other), so the climb ends outside on the roof.
+    const roof = i.tower && k === count - 1 ? (here.find((p) => !p.flight?.length) ?? here[0]) : undefined;
     here.forEach((p, n) => {
-      const style = n === 0 ? styles[0] : styles[(n + offset) % styles.length];
+      const style = p === roof && getRoomPreset('rooftop') ? 'rooftop' : n === 0 ? styles[0] : styles[(n + offset) % styles.length];
       const ps = getRoomPreset(style);
       if (!ps || !style) return;
       const a = plan.areas[p.area];
@@ -248,7 +284,13 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
           const inRoom = x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 && built.owner[m] === a.id;
           if (c.kind === 'wall') cells[m] = { ...c, wall: ps.wall };
           else if (inRoom && c.kind === 'floor')
-            cells[m] = { ...c, floor: c.floor === OPEN ? OPEN : ps.floor, ceiling: ps.ceiling, wall: ps.wall, light: Math.round((c.light + ps.light) / 2) };
+            cells[m] = {
+              ...c,
+              floor: c.floor === OPEN ? OPEN : ps.floor,
+              ceiling: p === roof ? SKY : ps.ceiling,
+              wall: ps.wall,
+              light: Math.round((c.light + ps.light) / 2),
+            };
         }
       // BD: its doors (wings.ts put them in its walls) look like what the room is now: a hotel door, an office door…
       for (const d of p.doors ?? []) {
@@ -299,6 +341,18 @@ export function shapeBuilding(i: BuildingInput): BuildingResult {
       placed += keep.length;
       left -= keep.length;
     });
+    // ENV: a skyscraper spreads its enemies and supplies over many floors, so a room may get none: one with nothing in it
+    // (furniture aside) gets a health vial, a reason to look in (the map check's "a door onto an empty room").
+    if (i.tower)
+      for (const p of here) {
+        const mine = roomCells(plan.areas[p.area], f);
+        const mineSet = new Set(mine);
+        if (!mine.length || f.things.some((t) => t.type !== 'decoration' && mineSet.has(Math.floor(t.y) * W + Math.floor(t.x)))) continue;
+        const taken = thingAt(f);
+        const keep = new Set<number>([...p.keep, ...(p.flight ?? []), ...(p.doors ?? [])]);
+        const spot = mine.find((n) => !taken.has(n) && !keep.has(n) && N4.every(([dx, dy]) => mineSet.has(n + dy * W + dx)));
+        if (spot !== undefined) f = placeThing(f, 'pickup_vial', { x: spot % W, y: Math.floor(spot / W) });
+      }
     // A floor sign where the stairs come up (Part 11, readability: the player knows where they are): "FLOOR 3" over
     // what the floor is, on a wall beside the first landing, never on a cell that holds something.
     const landing = here.find((p) => p.flight?.length && p.keep.length) ?? here.find((p) => p.keep.length);

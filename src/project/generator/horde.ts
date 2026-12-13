@@ -37,7 +37,7 @@ export const HORDE_STYLE_INFO: Record<HordeStyle, { name: string; hint: string }
 export const HORDE_PASS = { on: true };
 
 /** Entries by size (one more on barricade maps). */
-const ENTRIES: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 6 };
+const ENTRIES: Record<SizeId, number> = { small: 3, medium: 4, large: 5, huge: 6, massive: 6 };
 /** No more than this share of the entries in sight of any one spot (rounded up, at least 1). */
 const WATCH = 0.5;
 const SIDES = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];

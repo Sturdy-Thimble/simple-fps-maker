@@ -25,7 +25,7 @@ import { originalName, seedFor } from '../originality';
 import { assignHeights, buildGeometry, capFeatures, mirrorFloor, placeRects, untwinRooms, type AreaLook, type Built, type ZoneLook } from './geometry';
 import { FORM_IDS, planMap, type Plan } from './plan';
 import { populate, type Placed } from './populate';
-import { RULES, cleanEnemyDensity, thingBudget as densityBudget, type EnemyDensity, type GenMode, type SizeId } from './rules';
+import { RULES, cleanEnemyDensity, keepStarts, thingBudget as densityBudget, type EnemyDensity, type GenMode, type SizeId } from './rules';
 import { LAYOUT_IDS, LAYOUTS, ROOM_ARCHETYPES, personalityOf, type LayoutId, type Personality } from './archetypes';
 import { assignArchetypes, validatePlan } from './graph';
 import { SETTING_IDS, type SettingId, type ThemeProfile } from './themes';
@@ -57,6 +57,8 @@ import { characterVoice } from '../voices';
 import {
   BUILT_UP,
   DEFAULT_FLOORS,
+  TOWER_FOOTPRINT,
+  TOWER_TRIES,
   structureSetting,
   cleanFloors,
   isDensity as isBuildingDensity,
@@ -700,6 +702,9 @@ export function buildOnce(
   const versus = o.mode !== 'campaign' && o.mode !== 'coop';
   const cx = RULES.complexity[o.complexity - 1];
 
+  // ENV: a Skyscraper's floors are a tower's footprint (TOWER_FOOTPRINT: Medium up to Huge, Large for Massive; its
+  // floors make up the size); every other map is laid out at its own size.
+  const planSize: SizeId = structure === 'tower' ? TOWER_FOOTPRINT[o.size] : o.size;
   // ARENA: deathmatch, team and horde maps get an arena layout made for the mode (arena/), not a campaign plan.
   const arena = versus
     ? arenaSetup({
@@ -712,6 +717,7 @@ export function buildOnce(
         placeName: o.placeName,
         hordeStyle: o.hordeStyle,
         hybrid: !!o.hybrid,
+        ...(o.players ? { players: o.players } : {}),
         code: o.code,
         rng,
         dark: o.mood === 'dark' ? -15 : o.mood === 'day' ? 6 : 0,
@@ -721,7 +727,7 @@ export function buildOnce(
     {
       mode: o.mode,
       setting,
-      size: o.size,
+      size: planSize,
       complexity: o.complexity,
       maze: o.maze,
       layout,
@@ -736,7 +742,7 @@ export function buildOnce(
   // (A Small place has smaller side rooms: Small and Large stay far apart in size, QA2-1.)
   // (STRUCT: a town's or a city's buildings fill more of their plots: bigger footprints, room for a stairwell.)
   if (!arena)
-    placeRects(plan, srng.fork('rects'), personality.roomShare + (townLike ? BUILT_UP : 0), campaignLike && !!place, campaignLike && place && o.size === 'small' ? 0.3 : 0);
+    placeRects(plan, srng.fork('rects'), personality.roomShare + (townLike ? BUILT_UP : 0), campaignLike && !!place, campaignLike && place && planSize === 'small' ? 0.3 : 0);
   // (STRUCT: a structure's floors are real floors: its rooms stand at street level, not on split levels.)
   if (!arena) assignHeights(plan, structure ? [0] : cx.heights, srng.fork('heights'), campaignLike && place ? 4 : o.complexity >= 2 ? 2 : 0, campaignLike && !!place);
   // Owner spec 7.2: no identical rooms side by side (after the heights: their stairs move walls back).
@@ -760,7 +766,10 @@ export function buildOnce(
   const looks0 = areaLooks(plan, zl, lookOf, lr, dark, campaignLike && o.route === 'straightforward' ? 9 : 0);
   // BD: a building made as a structure has the rooms its floors above have (a working hotel's guest rooms on the ground
   // too). Only the room style changes (its furniture); every map without a structure keeps its rooms.
-  const looks = structure ? looks0.map((l) => ({ ...l, preset: groundStyleOf(place?.id, l.preset) })) : looks0;
+  // (ENV: a Skyscraper's way in is its lobby.)
+  const looks = structure
+    ? looks0.map((l, id) => ({ ...l, preset: structure === 'tower' && id === plan.start ? 'atrium' : groundStyleOf(place?.id, l.preset) }))
+    : looks0;
 
   // A map of a place has a name (the brief's title, else a made-up one for the place); others the theme and code.
   // The made-up name passes the originality check, else it is made again from the next seed stream (seedFor).
@@ -806,7 +815,7 @@ export function buildOnce(
         built: built0,
         plan,
         mode: o.mode,
-        size: o.size,
+        size: planSize,
         complexity: o.complexity,
         setting,
         rng: srng.fork('storeys'),
@@ -816,7 +825,7 @@ export function buildOnce(
   // stairwells per wing (wings.ts); a building with no room for a stairwell is built as before.
   const storeyMade = !storeyIn
     ? null
-    : structure === 'building' && storeyIn.target
+    : (structure === 'building' || structure === 'tower') && storeyIn.target
       ? (buildWings(storeyIn, storeyIn.target) ?? buildStoreys(storeyIn))
       : buildStoreys(storeyIn);
   const built1: Built =
@@ -887,6 +896,7 @@ export function buildOnce(
     boss: o.boss,
     monsters: o.monsters,
     hybrid: o.hybrid,
+    ...(o.players ? { players: o.players } : {}),
     rng: rng.fork('things'),
     personality,
     tune,
@@ -913,7 +923,7 @@ export function buildOnce(
   if (versus && COVER_PASS.on) floor = coverPass(floor, built, plan, rng.fork('cover')).floor;
   if (plan.mirrored) floor = capFeatures(mirrorTeam(floor), built.zoneLooks, rng.fork('features-mirrored'));
   // MPH: fair starts (spawns.ts): none in a foe's start's sight, in a dead end or right by a strong weapon.
-  if (START_REPAIR.on && (o.mode === 'deathmatch' || o.mode === 'team' || (o.mode === 'horde' && o.hybrid))) floor = fairStartsOn(level, floor, plan).floor;
+  if (START_REPAIR.on && (o.mode === 'deathmatch' || o.mode === 'team' || (o.mode === 'horde' && o.hybrid))) floor = fairStartsOn(level, floor, plan, keepStarts(o.players)).floor;
   // MPH: horde maps: entries, sides and supplies by the survival style (horde.ts).
   const hordeStyle = o.mode === 'horde' ? pickStyle(o.hordeStyle, rng.fork('horde-style')) : o.mode === 'deathmatch' && o.hybrid ? 'arena' : null;
   if (hordeStyle && HORDE_PASS.on) floor = hordeLayout(level, floor, plan, o.size, hordeStyle, rng.fork('horde')).floor;
@@ -935,7 +945,11 @@ export function buildOnce(
   // (Towns and cities: their buildings' floors furnished and named the same way; their keys stay where they are.)
   if (structure && uppers.length && built.storeys?.length) {
     const base = placed.stats.budget ?? densityBudget(o.size, o.mode, o.enemyDensity);
-    const next = o.size === 'small' ? 'medium' : o.size === 'medium' ? 'large' : 'huge';
+    // (ENV: a Skyscraper's many floors up to two sizes' worth; a Massive map's own.)
+    const next =
+      structure === 'tower'
+        ? o.size === 'small' ? 'large' : o.size === 'medium' ? 'huge' : 'massive'
+        : o.size === 'small' ? 'medium' : o.size === 'medium' ? 'large' : o.size === 'massive' ? 'massive' : 'huge';
     const budget = Math.max(base, Math.min(densityBudget(next, o.mode, o.enemyDensity), base + Math.round(RULES.sizes[o.size].props * 0.2 * uppers.length)));
     const used = floor.things.length + uppers.reduce((s, f) => s + f.things.length, 0);
     const shaped = shapeBuilding({
@@ -948,7 +962,8 @@ export function buildOnce(
       rng: rng.fork('building'),
       budget: budget - used - 6,
       straightforward: o.route === 'straightforward',
-      keys: structure === 'building',
+      keys: structure === 'building' || structure === 'tower',
+      ...(structure === 'tower' ? { tower: true } : {}),
     });
     floor = shaped.ground;
     uppers = shaped.upper;
@@ -1343,7 +1358,9 @@ export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_
   const roundabout = (r: ReturnType<typeof buildOnce>) => (o.mode === 'campaign' || o.mode === 'coop') && tooRoundabout(r.level, o.route);
   // A budget of variations, by work rather than by the clock (so the same code makes the same map on any machine):
   // smaller maps are quicker to make, so they get more tries.
-  const tries = RULES.tries + (o.mode !== 'campaign' && o.mode !== 'coop' ? 0 : o.size === 'small' ? 4 : o.size === 'medium' ? 2 : 0);
+  const tries0 = RULES.tries + (o.mode !== 'campaign' && o.mode !== 'coop' ? 0 : o.size === 'small' ? 4 : o.size === 'medium' ? 2 : 0);
+  // (ENV: a Skyscraper's tries are few: each is many floors, every one checked; the best of them is kept.)
+  const tries = o.structure === 'tower' ? Math.min(TOWER_TRIES, tries0) : tries0;
   // STRUCT: a Single building, Town or City short of the floors asked (the tallest building lower), or a town with no
   // building of floors above, or a city with few (under 3, or under three in ten of its buildings), is not good enough
   // while another variation may do better (none: the one that comes closest kept). No structure: always 0.
@@ -1440,7 +1457,7 @@ export function withMusic(r: GenResult, m: MusicPick | null): GenResult {
 
 export { allThemes, themeById } from './catalog';
 export { SETTING_IDS, SETTING_INFO, THEMES } from './themes';
-export { GEN_MODES, MODE_INFO, RULES, SIZE_IDS } from './rules';
+export { CLASSIC_SIZES, GEN_MODES, MODE_INFO, RULES, SIZE_IDS, roominess, sizeForPlayers, versusStarts } from './rules';
 
 /** The old check's walk-only reach failures (checkMap): the strict gate vetoes them when it proves the map (DQA-13). */
 export const GEN_WALK_ONLY_REACH = /^(cannot reach the |locked-no-key: |exit-unreachable: |unreachable: )/;

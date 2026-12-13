@@ -23,9 +23,9 @@ export function isDensity(x: unknown): x is CheckpointDensity {
 
 /** The range of checkpoints per size (Normal: the owner's table). */
 export const TARGETS: Record<Exclude<CheckpointDensity, 'off'>, Record<SizeId, readonly [number, number]>> = {
-  few: { small: [1, 1], medium: [1, 2], large: [2, 3], huge: [3, 4] },
-  normal: { small: [1, 1], medium: [2, 3], large: [3, 5], huge: [5, 7] },
-  many: { small: [2, 2], medium: [3, 5], large: [5, 7], huge: [8, 10] },
+  few: { small: [1, 1], medium: [1, 2], large: [2, 3], huge: [3, 4], massive: [4, 5] },
+  normal: { small: [1, 1], medium: [2, 3], large: [3, 5], huge: [5, 7], massive: [7, 9] },
+  many: { small: [2, 2], medium: [3, 5], large: [5, 7], huge: [8, 10], massive: [10, 13] },
 };
 
 /** Seconds of expected play per checkpoint, which picks the number inside the range. */
