@@ -2,6 +2,36 @@
 
 Status of each phase against [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Newest first.
 
+## Generator overhaul: water, hazards, pits, underground, skyscrapers, Massive, players, whole upper floors. Built
+
+Date: 2026-12-13. On the feature branch.
+
+The owner asked (two master prompts, then a third on upper floors) for an additive overhaul of the map and campaign
+generators: bigger maps, multi-floor buildings up to skyscrapers, underground levels, water of three depths and
+harmful liquids, pits and bridges, mode-aware scaling for Horde, Deathmatch and Team, a generator that reads a plain
+description, and upper floors that are real, connected, purposeful floors. Nothing removed; every new option is off
+unless asked, and a map made without them is the same as before (pinned-map tests).
+
+### What was there already (kept)
+
+- The generator's plan, geometry, storeys (wings.ts whole floors for a Single building), building.ts floor roles,
+  furniture and keys up the stairs, the strict playable gate and its repairs, arenas, checkpoints, the campaign
+  generator and its description reader, game packs (still Small to Large, Classic maps).
+
+### What changed
+
+- `generator/envgen.ts` (contract), `liquids.ts` (water 2/4/10 deep, floods, lava, acid, slime, toxic, pits,
+  trenches, collapsed floors, bridges; mode rules), `underground.ts` (basement and deep levels made by the generator
+  itself and joined by the editor's stairs), `describe.ts` (Describe the map), Skyscraper structure (6 to 12 floors),
+  Massive size, `sizeForPlayers`, players for versus starts.
+- UPF (upper floors, `upperFloors: 'full'`): wings.ts joins side-by-side rooms up there, follows longer corridors,
+  keeps only landmark halls at full height, and joins parts kept apart by a lock below through a door the same key
+  opens (never placed: never made); building.ts carries each key to a floor of its own and puts something in every
+  room up there behind a door; Auto maps from Layered up build both ways and keep the bigger floors.
+- Generate window: Describe the map, Environment (Liquids and kinds, Pits, Underground and kind, Players, Upper
+  floors), Skyscraper floors, a first map Large. Campaign window: Environments Varied/Classic, Huge and Massive.
+- `mesh.ts`: a floor dug below its own storey paints its own sides (found by the underground work).
+
 ## Gameplay first: the Campaign Generator writes no story. Built
 
 Date: 2026-12-11. On the feature branch.
