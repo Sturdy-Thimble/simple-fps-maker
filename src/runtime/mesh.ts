@@ -267,9 +267,12 @@ export function buildMapMesh(
             let a = ranges[k];
             const b = ranges[k + 1];
             if (b <= a) continue;
-            // Split at floor boundaries so each storey paints its own walls.
+            // Split at floor boundaries so each storey paints its own walls. A floor dug down below its own storey
+            // (a pool or a pit over a basement or a room below) paints its own sides, not the storey under it.
+            const own = roof ? NO_FLOOR : space.floorOf[s];
             while (a < b) {
-              const f = bandAt(level, a);
+              const band = bandAt(level, a);
+              const f = own !== NO_FLOOR && own > band && own < elevations.length ? own : band;
               const next = f + 1 < elevations.length ? Math.min(b, elevations[f + 1]) : b;
               const end2 = next > a ? next : b;
               const n = inside ? level.floors[f].cells[nc] : null;
