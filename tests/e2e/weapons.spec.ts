@@ -172,8 +172,13 @@ test('in the game: pick up weapons, health and armor; shoot, reload, switch, roc
   expect(s.ammo).toBe(8);
   await expect(page.getByTestId('play-weapon')).toHaveText('Shotgun');
 
-  // A health pack is left alone at full health, taken when hurt.
-  s = await page.evaluate(() => window.sfm.play.simulate({ forward: 1 }, 0.4));
+  // A health pack is left alone at full health, taken when hurt. (Full is 133 since the owner's health cap, SV-1: the
+  // player starts at 100 with room for a pack, so they are brought to full first; INT-4.)
+  s = await page.evaluate(() => {
+    window.sfm.play.setCondition(133);
+    return window.sfm.play.simulate({ forward: 1 }, 0.4);
+  });
+  expect(s.health).toBe(133);
   expect(s.x).toBeGreaterThan(23.2);
   expect(s.pickups.find((p) => p.type === 'pickup_health')!.taken).toBe(false);
   s = await page.evaluate(() => {
