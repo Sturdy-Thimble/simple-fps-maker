@@ -295,6 +295,18 @@ export function checkState(s: Record<string, unknown>, notes: string[]): string 
     if (!okType) s[k] = want;
   }
   if (!(s.seen as unknown[]).every((x) => x instanceof Uint8Array)) s.seen = [];
+  // ARSENAL: weapons carried twice, the dual choice and the left guns' magazines (optional; older saves: none carried
+  // twice). The game checks each weapon itself when it loads them; here only what cannot be read is left out.
+  if (s.dual !== undefined && s.dual !== null) {
+    const d = s.dual;
+    if (!isObj(d) || !strs(d.twins)) {
+      notes.push('The weapons carried twice could not be read: loaded with none carried twice.');
+      delete s.dual;
+    } else {
+      if (!strs(d.on)) d.on = [];
+      if (!isObj(d.left)) d.left = {};
+    }
+  }
   // EX: explosive charges laid on a floor or stuck to a wall (optional; older saves: none). Only whole ones are kept.
   if (s.charges !== undefined) {
     const kept = Array.isArray(s.charges)

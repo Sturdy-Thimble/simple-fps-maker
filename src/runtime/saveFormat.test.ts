@@ -27,6 +27,8 @@ function build(): Level {
   f = placeThing(f, 'weapon_shotgun', { x: 12, y: 7 }, 0, 'gun');
   f = placeThing(f, 'key_red', { x: 12, y: 3 }, 0, 'kr');
   f = placeThing(f, 'pickup_health', { x: 13, y: 5 }, 0, 'hp');
+  // ARSENAL: a second pistol (carried twice, held two at a time).
+  f = placeThing(f, 'weapon_pistol', { x: 10, y: 3 }, 0, 'p2');
   f = push(f, { id: 'z1', type: 'enemy_zombie', x: 16.5, y: 8.5 });
   f = push(f, { id: 'z2', type: 'enemy_zombie', x: 24.5, y: 8.5 });
   const wall: number[] = [];
@@ -87,6 +89,7 @@ function picture(g: Game) {
     keys: [...s.keys].sort(),
     kills: s.kills,
     checkpoint: s.checkpoint,
+    dual: s.dual ? { twins: s.dual.twins, on: s.dual.on, left: s.dual.left } : null,
     enemies: s.enemies.map((e) => ({ id: e.id, mode: e.mode === 'attack' ? 'chase' : e.mode, health: Math.round(e.health), x: r(e.x), y: r(e.y) })),
     pickups: s.pickups.map((p) => `${p.type}@${Math.floor(p.x)},${Math.floor(p.y)}:${p.taken}`),
     doors: (s as unknown as { doors?: unknown }).doors ?? null,
@@ -100,6 +103,8 @@ describe('the save format', () => {
     walk(g, 8.5, 5.5); // checkpoint 1
     walk(g, 12.5, 7.5); // shotgun
     walk(g, 12.5, 3.5); // red key
+    walk(g, 10.5, 3.5); // a second pistol
+    g.simulate({ dual: true }, 0.5); // held two at a time
     g.damage(40);
     walk(g, 13.5, 5.5); // health pack
     walk(g, 14.5, 5.5);
@@ -110,6 +115,8 @@ describe('the save format', () => {
     expect(before.owned).toContain('shotgun');
     expect(before.kills).toBe(1);
     expect(before.checkpoint).toBe(1);
+    expect(before.dual?.twins).toEqual(['pistol']);
+    expect(before.dual?.on).toEqual(['pistol']);
     const text = encodeSave(save(g.snapshot()!));
     // Play on: through the door, the second zombie killed, checkpoint 2, hurt.
     walk(g, 21.5, 5.5);
@@ -301,6 +308,23 @@ describe('the save format', () => {
     const after = fresh.snapshot()!.doors[0];
     expect(after.wait).toBe(-1e6);
     expect(after.open).toBe(1);
+  });
+
+  it('keeps ARSENAL `dual` (weapons carried twice, the choice, the left guns); unreadable dual data loads as none carried twice', () => {
+    const level = build();
+    const g = newGame(level);
+    const state = g.snapshot()!;
+    const dual = { twins: ['pistol'], on: ['pistol'], left: { pistol: 7 } };
+    const c = decodeSave(encodeSave(save({ ...state, dual } as QuickSave)), 'prj_a');
+    expect(c.ok && c.save.state.dual).toEqual(dual);
+    const bad = decodeSave(encodeSave(save({ ...state, dual: { twins: 'pistol' } } as unknown as QuickSave)), 'prj_a');
+    expect(bad.ok).toBe(true);
+    if (!bad.ok) return;
+    expect(bad.save.state.dual).toBeUndefined();
+    expect(bad.notes.join(' ')).toMatch(/carried twice/);
+    const partial = decodeSave(encodeSave(save({ ...state, dual: { twins: ['pistol'] } } as unknown as QuickSave)), 'prj_a');
+    expect(partial.ok && partial.save.state.dual).toEqual({ twins: ['pistol'], on: [], left: {} });
+    expect(newGame(level).restore(bad.save.state)).toBe(true);
   });
 
   it('a save of another map is not put into this one', () => {
