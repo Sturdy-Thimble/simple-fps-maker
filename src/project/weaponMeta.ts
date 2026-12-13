@@ -52,8 +52,13 @@ export const DUAL_KINDS: ReadonlySet<FeelKind> = new Set<FeelKind>([
 /** Tags of a weapon that is already drawn as a pair (two pistols in one picture): it cannot be doubled again. */
 const PAIRED = ['akimbo', 'two guns', 'dual'];
 
-/** The seconds between the two hands' shots as they come: half the weapon's own wait (the hands take turns evenly). */
-export const dualCadence = (rate: number): number => Math.max(1 / 60, Math.round(rate * 500) / 1000);
+/**
+ * The seconds between the two hands' shots as they come: 0.8 of the weapon's own wait, so two together fire a quarter
+ * faster than one, not twice as fast (owner, 2026-12-12: dual fire must "feel deliberate and controllable rather than
+ * automatically producing an excessively fast machine-gun effect"; half the wait gave two assault rifles 20 rounds a
+ * second). A weapon's own `dual.cadence` (pack data, Game settings) still sets any other pace.
+ */
+export const dualCadence = (rate: number): number => Math.max(1 / 60, Math.round(rate * 800) / 1000);
 
 /** A weapon's dual wielding as it comes, from its category, tags and seconds between shots. */
 export function dualDefault(kind: FeelKind, tags: readonly string[] | undefined, rate: number): DualMeta {

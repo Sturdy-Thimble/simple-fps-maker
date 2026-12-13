@@ -1219,7 +1219,7 @@ const PLAIN_HIT = { headshot: 1, crit: 0, critMult: 1 };
  * COMBAT (owner 2026-12-12): the creator's pellets, spread, falloff, penetration and swing (Game settings → Weapons),
  * over the weapon's own (src/project/weaponMeta.ts). Pellets lose damage with distance as their kind's falloff says
  * (shotguns: full up to half their range, half at full range), unless the weapon's data or the creator says otherwise;
- * a Weapon Studio design keeps exactly its own. Two hands' shots keep half the weapon's (new) wait apart.
+ * a Weapon Studio design keeps exactly its own. Two hands' shots keep 0.8 of the weapon's (new) wait apart (dualCadence).
  */
 function combatSettings(def: WeaponDef, s: WeaponSettings): void {
   const p = getPackWeapon(def.id);

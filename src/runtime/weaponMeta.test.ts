@@ -42,24 +42,27 @@ describe('category and dual wielding', () => {
     expect(def('dual_smgs').dual?.allowed).toBe(false);
   });
 
-  it('every weapon has a category and a dual entry; the hands take turns at half the weapon’s own wait', () => {
+  it('every weapon has a category and a dual entry; the hands take turns at 0.8 of the weapon’s own wait', () => {
     for (const d of Object.values(WEAPONS)) {
       expect(d.category, d.id).toBeTruthy();
       expect(d.dual, d.id).toBeTruthy();
       expect(d.dual!.cadence, d.id).toBeCloseTo(dualCadence(d.rate), 6);
+      // (Deliberate, not a machine gun: two together fire at most about a quarter faster than one, as they come.)
+      if (d.dual!.allowed) expect(1 / d.dual!.cadence, d.id).toBeLessThanOrEqual((1 / d.rate) * 1.26);
     }
     expect(def('pistol').category).toBe('pistol');
     expect(def('magnum').category).toBe('revolver');
     expect(def('sniper').category).toBe('sniper');
     expect(def('knife').category).toBe('melee');
-    expect(def('pistol').dual).toEqual({ allowed: true, cadence: 0.15 });
+    // (0.8 of its 0.3 s wait: INT-3.)
+    expect(def('pistol').dual).toEqual({ allowed: true, cadence: 0.24 });
   });
 
   it('in the game the cadence follows the creator’s shots per second', () => {
     const s = defaultSettings('', 'x');
     const faster = { ...s, weapons: withWeaponSettings(s.weapons, 'pistol', { ...weaponSettingsOf(s, 'pistol'), shotsPerSecond: 5 }) };
     const g = headlessGame(room(), { settings: faster, story: emptyStory() });
-    expect(g.defs.pistol.dual).toEqual({ allowed: true, cadence: 0.1 });
+    expect(g.defs.pistol.dual).toEqual({ allowed: true, cadence: 0.16 });
   });
 });
 
@@ -157,7 +160,7 @@ describe('a new weapon needs data only', () => {
     });
     const g = packWeaponDef(gun, WEAPONS.pistol);
     expect(g.semi).toBe(true);
-    expect(g.dual).toEqual({ allowed: false, cadence: 0.25 });
+    expect(g.dual).toEqual({ allowed: false, cadence: 0.4 });
     expect(g.penetration).toEqual({ enemies: 1, keep: 40, walls: 0 });
     const blade = packWeaponDef(
       r.weapons.find((w) => w.id === 'test_blade')!,
