@@ -52,6 +52,52 @@ import { CHECKPOINT_DENSITIES, DENSITY_INFO } from '../../project/checkpointgen/
 import { ENEMY_DENSITIES, ENEMY_DENSITY } from '../../project/generator/rules';
 import { respawnOf, withRespawn, type RespawnChoice } from '../../project/checkpointgen/respawn';
 import { CheckpointRespawnChoice } from './CheckpointPanel';
+import {
+  AMOUNT_IDS,
+  AMOUNT_INFO,
+  LIQUID_INFO,
+  LIQUID_KINDS,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  UNDERGROUND_IDS,
+  UNDERGROUND_INFO,
+  UNDERGROUND_KIND_INFO,
+  UNDERGROUND_KINDS,
+  envLine,
+  type Amount,
+  type LiquidKind,
+  type UndergroundId,
+  type UndergroundKind,
+} from '../../project/generator/envgen';
+import { readMapDescription, type MapReading } from '../../project/generator/describe';
+
+/**
+ * ENV (owner, 2026-12-13): the environment choices, kept apart from the map's options (the generator drops an option
+ * that is off, so an Off choice is remembered here). New maps get some liquids where the place calls for them.
+ */
+interface EnvChoice {
+  liquids: Amount;
+  kinds: LiquidKind[];
+  pits: Amount;
+  underground: UndergroundId;
+  undergroundKind: UndergroundKind;
+  /** Deathmatch, team and horde: players the map is made for (null: as the size suits). */
+  players: number | null;
+}
+const ENV: EnvChoice = { liquids: 'some', kinds: [], pits: 'off', underground: 'off', undergroundKind: 'auto', players: null };
+/** The generator options of the environment choices (each left out when off). */
+function envOptions(e: EnvChoice, mode: string | undefined): Partial<GenOptions> {
+  const versus = mode === 'deathmatch' || mode === 'team' || mode === 'horde';
+  return {
+    liquids: e.liquids === 'off' ? undefined : e.liquids,
+    liquidKinds: e.liquids !== 'off' && e.kinds.length ? e.kinds : undefined,
+    pits: e.pits === 'off' ? undefined : e.pits,
+    underground: e.underground === 'off' ? undefined : e.underground,
+    undergroundKind: e.underground !== 'off' && e.undergroundKind !== 'auto' ? e.undergroundKind : undefined,
+    players: versus && e.players ? e.players : undefined,
+  };
+}
+const ENV_KEYS = ['liquids', 'liquidKinds', 'pits', 'underground', 'undergroundKind', 'players'] as const;
 
 interface Saved {
   options: Partial<GenOptions>;
@@ -59,13 +105,14 @@ interface Saved {
   chaos: number;
   run: { count: number; varyThemes: boolean; sameMusic: boolean };
   more: boolean;
+  env: EnvChoice;
 }
 const LS = 'sfm.generate.last';
-const SAVED: Saved = { options: {}, locks: [], chaos: 20, run: { count: 4, varyThemes: false, sameMusic: true }, more: false };
+const SAVED: Saved = { options: {}, locks: [], chaos: 20, run: { count: 4, varyThemes: false, sameMusic: true }, more: false, env: ENV };
 function loadSaved(): Saved {
   try {
     const v = JSON.parse(localStorage.getItem(LS) ?? 'null');
-    return v && typeof v === 'object' ? { ...SAVED, ...v, run: { ...SAVED.run, ...(v.run ?? {}) } } : SAVED;
+    return v && typeof v === 'object' ? { ...SAVED, ...v, run: { ...SAVED.run, ...(v.run ?? {}) }, env: { ...ENV, ...(v.env ?? {}) } } : SAVED;
   } catch {
     return SAVED;
   }
@@ -146,7 +193,32 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
     edits.current++;
     setSaved((s) => ({ ...s, options: { ...s.options, ...patch } }));
   };
-  const opts = (c = code): Partial<GenOptions> => ({ ...o, code: c });
+  const env = saved.env ?? ENV;
+  const setEnv = (patch: Partial<EnvChoice>) => {
+    edits.current++;
+    setSaved((s) => ({ ...s, env: { ...(s.env ?? ENV), ...patch } }));
+  };
+  const opts = (c = code): Partial<GenOptions> => ({ ...o, ...envOptions(env, o.mode), code: c });
+  // ENV: "Describe the map": the reader's options laid over the current choices, then a map made from them.
+  const [described, setDescribed] = useState('');
+  const [reading, setReading] = useState<MapReading | null>(null);
+  const readDescription = () => {
+    const r = readMapDescription(described);
+    setReading(r);
+    const { liquids, liquidKinds, pits, underground, undergroundKind, players, ...rest } = r.options;
+    const envPatch: Partial<EnvChoice> = {
+      ...(liquids ? { liquids, kinds: liquidKinds ?? [] } : {}),
+      ...(pits ? { pits } : {}),
+      ...(underground ? { underground, undergroundKind: undergroundKind ?? 'auto' } : {}),
+      ...(players ? { players } : {}),
+    };
+    if (!r.understood.length) return;
+    const nextOptions = { ...o, ...rest };
+    const nextEnv = { ...env, ...envPatch };
+    setSaved((s) => ({ ...s, options: nextOptions, env: nextEnv }));
+    const c = fresh();
+    generate(c, { ...nextOptions, ...envOptions(nextEnv, nextOptions.mode), code: c });
+  };
 
   const run = (label: string, fn: () => void) => {
     setBusy(label);
@@ -190,7 +262,9 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
     setCode(c);
     setPinned(false);
     const r = randomOptions(opts(c), saved.locks, saved.chaos);
-    setSaved((s) => ({ ...s, options: { ...r, code: undefined, sketch: null } }));
+    const kept = { ...r, code: undefined, sketch: null };
+    for (const k of ENV_KEYS) delete kept[k];
+    setSaved((s) => ({ ...s, options: kept }));
     generate(c, r);
   };
   const changeMusic = () => {
@@ -283,6 +357,44 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
       {boomer ? <BoomerSection episode={episode} /> : (
       <div className="gen-dialog">
         <div className="gen-choices">
+          {/* ENV (owner, 2026-12-13): describe the map in words; the reader sets the choices below. */}
+          <h4 className="gen-head">Describe the map</h4>
+          <div className="gen-describe">
+            <textarea
+              value={described}
+              onChange={(e) => setDescribed(e.target.value)}
+              rows={3}
+              maxLength={4000}
+              placeholder="e.g. A massive five-floor corporate building with underground laboratories, flooded maintenance corridors, toxic waste pits and rooftop access."
+              aria-label="Describe the map"
+              data-testid="gen-describe"
+            />
+            <button className="btn" onClick={readDescription} disabled={!described.trim() || !!busy} data-testid="gen-describe-read" data-tip="Set the choices below from the description and make the map.">
+              <Sparkles size={14} /> Use description
+            </button>
+          </div>
+          {reading && (
+            <div className="muted gen-hint" data-testid="gen-understood">
+              {reading.understood.length ? (
+                <>
+                  Understood: {reading.understood.map((u, k) => (
+                    <span key={k} className="gen-understood-item" title={`From "${u.words}"`}>
+                      {k ? ' · ' : ''}
+                      {u.meaning}
+                    </span>
+                  ))}
+                </>
+              ) : (
+                'Nothing in the description matched a choice: try words like huge, five floors, underground, flooded, lava, pits, deathmatch, 8 players.'
+              )}
+              {reading.cannot.length > 0 && (
+                <span className="gen-bad" data-testid="gen-cannot">
+                  {' '}
+                  Not possible: {reading.cannot.join(' ')}
+                </span>
+              )}
+            </div>
+          )}
           <h4 className="gen-head">Theme</h4>
           <div className="gen-themes" role="radiogroup" aria-label="Theme">
             {themes.map((t) => (
@@ -461,6 +573,79 @@ export function GenerateDialog({ mode, episode }: { mode?: GenMode; episode?: st
               </span>
             </span>
           </Field>
+          {/* ENV (owner, 2026-12-13): water, harmful liquids, pits and levels under the map; players for versus maps. */}
+          <h4 className="gen-head">Environment</h4>
+          <Field label="Liquids" hint="Water, and lava, acid, slime or toxic waste where the theme and place call for it. Never across the only way on.">
+            <span className="gen-stack">
+              <Segmented
+                value={env.liquids}
+                options={AMOUNT_IDS.map((a) => ({ value: a, label: AMOUNT_INFO[a].name, tip: AMOUNT_INFO[a].hint }))}
+                onChange={(liquids) => setEnv({ liquids })}
+                testId="gen-liquids"
+              />
+              {env.liquids !== 'off' && (
+                <span className="gen-chips" role="group" aria-label="Which liquids" data-testid="gen-liquid-kinds">
+                  {LIQUID_KINDS.map((k) => {
+                    const on = env.kinds.includes(k);
+                    return (
+                      <button
+                        key={k}
+                        className={`btn btn-small${on ? ' on' : ''}`}
+                        aria-pressed={on}
+                        onClick={() => setEnv({ kinds: on ? env.kinds.filter((x) => x !== k) : [...env.kinds, k] })}
+                        data-testid={`gen-liquid-${k}`}
+                        data-tip={LIQUID_INFO[k].hint}
+                      >
+                        {LIQUID_INFO[k].name}
+                      </button>
+                    );
+                  })}
+                  <span className="muted gen-hint">{env.kinds.length ? '' : ' None picked: the theme and place choose.'}</span>
+                </span>
+              )}
+            </span>
+          </Field>
+          <Field label="Pits" hint="Pits, trenches, shafts and collapsed floors, with bridges over them and steps out of them.">
+            <Segmented
+              value={env.pits}
+              options={AMOUNT_IDS.map((a) => ({ value: a, label: AMOUNT_INFO[a].name, tip: AMOUNT_INFO[a].hint }))}
+              onChange={(pits) => setEnv({ pits })}
+              testId="gen-pits"
+            />
+          </Field>
+          {!versus && (
+            <Field label="Underground" hint="Levels under the map, reached by stairs.">
+              <span className="gen-stack">
+                <Segmented
+                  value={env.underground}
+                  options={UNDERGROUND_IDS.map((u) => ({ value: u, label: UNDERGROUND_INFO[u].name, tip: UNDERGROUND_INFO[u].hint }))}
+                  onChange={(underground) => setEnv({ underground })}
+                  testId="gen-underground"
+                />
+                {env.underground !== 'off' && (
+                  <PlainSelect
+                    value={env.undergroundKind as string}
+                    options={UNDERGROUND_KINDS.map((k) => ({ id: k as string, name: `${UNDERGROUND_KIND_INFO[k].name}: ${UNDERGROUND_KIND_INFO[k].hint}` }))}
+                    onChange={(k) => setEnv({ undergroundKind: k as UndergroundKind })}
+                    testId="gen-underground-kind"
+                  />
+                )}
+              </span>
+            </Field>
+          )}
+          {versus && (
+            <Field label="Players" hint="How many play at once: the number of starts and how roomy the arena is.">
+              <PlainSelect
+                value={env.players ? String(env.players) : 'auto'}
+                options={[
+                  { id: 'auto', name: 'As the size suits' },
+                  ...Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, k) => ({ id: String(MIN_PLAYERS + k), name: `${MIN_PLAYERS + k} players` })),
+                ]}
+                onChange={(v) => setEnv({ players: v === 'auto' ? null : Number(v) })}
+                testId="gen-players"
+              />
+            </Field>
+          )}
           {!versus && (
             <Field label="Layout">
               <span className="gen-stack">
@@ -828,6 +1013,16 @@ function Preview({ result, busy, onChangeMusic }: { result: GenResult | null; bu
       {result.ok && result.structure && (
         <p className="muted" data-testid="gen-structure-result">
           {structureLine(result.structure)}
+        </p>
+      )}
+      {result.ok && envLine(result.environment) && (
+        <p className="muted" data-testid="gen-env-result">
+          {envLine(result.environment)}
+        </p>
+      )}
+      {result.ok && !!result.environment?.notes.length && (
+        <p className="muted" data-testid="gen-env-notes">
+          {result.environment.notes.join(' ')}
         </p>
       )}
       {result.ok && result.simplified && (

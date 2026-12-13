@@ -10923,6 +10923,28 @@ p.music-style-note {
 .gen-hint {
   font-size: 11.5px;
 }
+/* ENV (owner, 2026-12-13): the Describe the map box and the liquid kind buttons. */
+.gen-describe {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.gen-describe textarea {
+  flex: 1;
+  min-height: 54px;
+  resize: vertical;
+  font: inherit;
+}
+.gen-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.gen-chips .btn.on {
+  background: var(--accent, #c9a227);
+  color: #111;
+}
 .gen-spacer {
   flex: 1;
 }

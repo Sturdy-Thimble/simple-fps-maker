@@ -100,3 +100,15 @@ export interface EnvReport {
   notes: string[];
 }
 export const emptyEnvReport = (): EnvReport => ({ liquids: [], pits: 0, bridges: 0, underground: [], notes: [] });
+
+/** "Liquids: water ×3 (41 cells), lava ×1 · 2 pits, 3 bridges · Under the map: Basement: Sewer tunnels" (empty: nothing made). */
+export function envLine(r: EnvReport | undefined): string {
+  if (!r) return '';
+  const parts: string[] = [];
+  const wet = r.liquids.filter((l) => l.bodies > 0);
+  if (wet.length) parts.push(`Liquids: ${wet.map((l) => `${LIQUID_INFO[l.kind].name.toLowerCase()} ×${l.bodies}`).join(', ')}`);
+  if (r.pits) parts.push(`${r.pits} pit${r.pits === 1 ? '' : 's'}${r.bridges ? `, ${r.bridges} bridge${r.bridges === 1 ? '' : 's'}` : ''}`);
+  else if (r.bridges) parts.push(`${r.bridges} bridge${r.bridges === 1 ? '' : 's'}`);
+  if (r.underground.length) parts.push(`Under the map: ${r.underground.map((u) => u.name).join('; ')}`);
+  return parts.join(' · ');
+}
