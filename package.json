@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/eonstoeons/simple-fps-maker.git"
+    "url": "https://github.com/Sturdy-Thimble/simple-fps-maker.git"
   },
   "type": "module",
   "scripts": {

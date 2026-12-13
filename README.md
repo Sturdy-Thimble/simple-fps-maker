@@ -39,13 +39,13 @@ Earlier versions are in `docs/spec-history/`.
 
 | File | What it is |
 | --- | --- |
-| [Simple-FPS-Maker.html](https://github.com/eonstoeons/simple-fps-maker/releases/latest/download/Simple-FPS-Maker.html) | The whole app in one file. Open it in Google Chrome or Microsoft Edge (double-click it). No install and no internet needed |
-| [Simple-FPS-Maker-Manual.html](https://github.com/eonstoeons/simple-fps-maker/releases/latest/download/Simple-FPS-Maker-Manual.html) | The user manual with its pictures, in one file you can read offline |
-| [simple-fps-maker.zip](https://github.com/eonstoeons/simple-fps-maker/releases/latest/download/simple-fps-maker.zip) | Every file of the project (source code, art, tools, documents) plus the HTML file |
+| [Simple-FPS-Maker.html](https://github.com/Sturdy-Thimble/simple-fps-maker/releases/latest/download/Simple-FPS-Maker.html) | The whole app in one file. Open it in Google Chrome or Microsoft Edge (double-click it). No install and no internet needed |
+| [Simple-FPS-Maker-Manual.html](https://github.com/Sturdy-Thimble/simple-fps-maker/releases/latest/download/Simple-FPS-Maker-Manual.html) | The user manual with its pictures, in one file you can read offline |
+| [simple-fps-maker.zip](https://github.com/Sturdy-Thimble/simple-fps-maker/releases/latest/download/simple-fps-maker.zip) | Every file of the project (source code, art, tools, documents) plus the HTML file |
 
 The same app file is also at the top of this repository: [Simple FPS Maker - Retro.html](Simple%20FPS%20Maker%20-%20Retro.html)
 (GitHub shows it as code; use the **Download raw file** button). It is updated with every version.
-Older versions are on the [Releases](https://github.com/eonstoeons/simple-fps-maker/releases) page.
+Older versions are on the [Releases](https://github.com/Sturdy-Thimble/simple-fps-maker/releases) page.
 On a phone, copy the HTML file to the phone and open it in Chrome.
 
 ## Using it

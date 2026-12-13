@@ -12,7 +12,7 @@ const md = readFileSync('MANUAL.md', 'utf8').replace(/\r\n/g, '\n');
 const outAt = process.argv.indexOf('--out');
 const outFile = outAt > 0 && process.argv[outAt + 1] ? process.argv[outAt + 1] : 'release/Simple FPS Maker - Manual.html';
 /** Where the project's own files are read online: its GitHub repository (package.json), main branch. */
-const repoUrl = String(pkg.repository?.url ?? pkg.repository ?? 'https://github.com/eonstoeons/simple-fps-maker')
+const repoUrl = String(pkg.repository?.url ?? pkg.repository ?? 'https://github.com/Sturdy-Thimble/simple-fps-maker')
   .replace(/^git\+/, '')
   .replace(/\.git$/, '');
 /** A link as the page needs it: a heading (#…) or a web address stays; a project file (docs/X.md) opens on GitHub. */

@@ -19,7 +19,7 @@ function ago(t: number): string {
   return new Date(t).toLocaleDateString();
 }
 
-const AI_GUIDE = 'https://github.com/eonstoeons/simple-fps-maker/blob/main/docs/AI_GUIDE.md';
+const AI_GUIDE = 'https://github.com/Sturdy-Thimble/simple-fps-maker/blob/main/docs/AI_GUIDE.md';
 const AI_PROMPT = `Open Simple FPS Maker - Retro in a browser you can control. The page has a window.sfm object with commands for everything the editor does (sfm.help() lists them). Use it to make this game: [describe your game: the style, the maps, the enemies, the story]. Build whole maps with sfm.buildLevel, check sfm.problems() until there are none, play-test with sfm.play, and tell me what you made.`;
 
 /** Short names for the ready-to-play games, for the quick-start buttons. */
