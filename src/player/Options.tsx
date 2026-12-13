@@ -21,6 +21,7 @@ import {
   Volume2,
   Waves,
   Wind,
+  CircleDot,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CROSSHAIRS } from '../project/hud';
@@ -48,6 +49,7 @@ import {
   HUD_COLORS,
   HUD_SIZES,
   SCHEMES,
+  WHEEL_TIMES,
   bindingsOf,
   keyName,
   reservedKey,
@@ -59,6 +61,7 @@ import {
   type KeyBindings,
   type TextSize,
   type TextSpeed,
+  type WheelTime,
 } from './prefs';
 
 function Volume({
@@ -416,6 +419,18 @@ export function LookOptions() {
         testId="play-toggle-run"
         onChange={(v) => setPrefs({ toggleRun: v })}
       />
+      {/* ARSENAL: what the game does while the weapon wheel is open (never in multiplayer or online: the others play on). */}
+      <label className="play-option" title="While the weapon wheel is open. Playing alone only: in multiplayer the game always goes on.">
+        <CircleDot size={15} />
+        <span>Weapon wheel</span>
+        <select value={p.wheelTime} data-testid="play-wheel-time" onChange={(e) => setPrefs({ wheelTime: e.target.value as WheelTime })}>
+          {WHEEL_TIMES.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+      </label>
     </>
   );
 }

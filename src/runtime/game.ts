@@ -126,7 +126,7 @@ import { pickSpawn, SPAWN_MEMORY, type SpawnSpot, type SpawnUse } from './spawnP
 import { CLASSIC_ROLE, pickEntry, roleFrom, type EntrySpot, type Role } from './hordeDirector';
 import { botObjective, makeObjectives, type ObjSpot } from './objectives';
 import type { SpawnHint } from './match';
-import { handsFor } from '../project/hands';
+import { DEFAULT_HANDS, handsFor } from '../project/hands';
 import { PLAYER_COLORS, appearsInMode, type MatchMode, type PlayMode } from '../project/multiplayer';
 import { GUEST_EVENTS, HOST_EVENTS, r2, r3, type NetEnemy, type NetEvent, type NetLink, type NetSnapshot, type NetState } from '../net/protocol';
 import { DOWNED_SECONDS, REVIVE_HEALTH, enemyScale } from '../project/multiplayer';
@@ -169,6 +169,9 @@ import { usedPackWeapons, usedPictures } from '../assets/used';
 import { getPackWeapon } from '../assets/weaponPacks';
 import { SWITCH_TIME, WEAPONS, type WeaponDef } from './weapons';
 import { chargeGravity, isLaid, newCharge, salvoAims, tickCharge, type ChargeHost, type ChargeState } from './explosives';
+import { DualWield, OFFER_TIME, canDual, dualOf, dualReloadDip, dualZoomOf, otherSide, placeDual, type DualSave, type Side } from './dualWield';
+import { WHEEL_DEAD, WHEEL_REACH, WHEEL_STICK, entryAt, fromWheelId, wheelId, type WheelEntry, type WheelView } from './weaponWheel';
+import { loadOneHandedImages, oneHandId } from './oneHand';
 import {
   feelKickDegrees,
   feelPicture,
@@ -354,6 +357,8 @@ export interface Actions {
   weapon?: WeaponId;
   /** Next (1) or previous (−1) weapon the player has. */
   cycle?: 1 | -1;
+  /** ARSENAL: the Dual-wield key (B): take the two weapons just offered, or switch the weapon in hand between one and two. */
+  dual?: boolean;
   lookX?: number;
   lookY?: number;
 }
@@ -393,6 +398,12 @@ export interface Hud {
   breath: number | null;
   /** Alone: the checkpoint the player can go back to after dying (0: none reached yet). */
   checkpoint?: number;
+  /** ARSENAL: two of the weapon in hand: the left gun's rounds (`ammo` is the right gun's; null with Reloading off). Missing: one weapon. */
+  dual?: { left: number | null } | null;
+  /** ARSENAL: a second copy was just picked up: the choice to dual-wield the two or keep them separate. */
+  dualOffer?: { weapon: WeaponId; name: string } | null;
+  /** ARSENAL: the weapon wheel while it is open. */
+  wheel?: WheelView | null;
 }
 
 /** RND-17: a door open less than this much (of its height) stops lamp light. */
@@ -812,6 +823,8 @@ export interface PlayerCarry {
   powers?: PowerId[];
   /** Online co-op host: what each guest (by slot) had to shoot with at the end of the map, as the host counted it. */
   guests?: Record<number, { owned: WeaponId[]; ammo: Record<AmmoType, number>; backpack?: number }>;
+  /** ARSENAL: weapons carried two of, the ones held two at a time, and their left guns' magazines (missing: none). */
+  dual?: DualSave;
 }
 
 /** A quick save (F5): everything that changes while playing one map. Kept in memory; F9 goes back to it. */
@@ -869,6 +882,8 @@ export interface QuickSave {
   checkpoint?: ActiveCheckpoint;
   /** CKRT (CKP-2): the objectives done then, by id (older saves: missing, worked out again from the map). */
   objectives?: string[];
+  /** ARSENAL: dual-wielding: weapons carried two of, the ones held two at a time, the left guns' magazines (older saves: none). */
+  dual?: DualSave;
 }
 
 /** What the automap (Tab) draws for the floor the player is on. */
@@ -1090,6 +1105,24 @@ export interface GameState {
   draw: number;
   /** Aiming down the sights: how far raised (0 to 1) and how many times closer the view is. */
   aim: { t: number; zoom: number };
+  /**
+   * ARSENAL: dual-wielding: two of the weapon in hand now (`active`), the weapons carried two of and the ones the player
+   * holds two at a time, each gun's rounds (null: with Reloading off, no magazines), the gun that fires next, the camera
+   * zoom from aiming with two guns (0 to 1), the pictures drawn last frame (right, left) and the choice offered.
+   */
+  dual?: {
+    active: boolean;
+    twins: WeaponId[];
+    on: WeaponId[];
+    left: number | null;
+    right: number | null;
+    next: 'L' | 'R';
+    zoom: number;
+    frames: [string | null, string | null];
+    offer: WeaponId | null;
+  };
+  /** ARSENAL: the weapon wheel (null: closed). */
+  wheel?: WheelView | null;
   /**
    * Shots flying now: rockets, grenades, plasma, arrows and crossbow bolts. `weapon`: the weapon that fired it
    * (when not the rocket launcher); `picture`: a thrown weapon's picture drawn for it. `charge` (EX: an explosive weapon's
@@ -1365,6 +1398,12 @@ export class Game {
   private quickHolding = false;
   /** Game time when Quick Melee can swing again (one press, one swing: no double hits). */
   private quickReadyAt = 0;
+  /** ARSENAL: dual-wielding (src/runtime/dualWield.ts): weapons carried two of, the player's choice, the two hands. */
+  private dual = new DualWield();
+  /** ARSENAL: the weapon wheel while it is open (weaponWheel.ts): the inputs holding it open, the entry pointed at, the pointer. */
+  private wheel: { by: Set<string>; start: string; pick: string; x: number; y: number } | null = null;
+  /** ARSENAL: the player's option (Options): the game goes on, slows or stops while the weapon wheel is open (alone only). */
+  wheelTime: 'normal' | 'slow' | 'pause' = 'normal';
   /** GM Reloading off: rounds each bot has fired since its last reload pause, by weapon (bots follow the same rule). */
   private botRounds = new WeakMap<Fighter, { w: WeaponId; n: number }>();
   /** The last few weapon sound presets played for shots (for tests). */
@@ -2393,6 +2432,8 @@ export class Game {
         weapon: this.keep.weapons ? c.weapon : fresh.weapon,
         mags: this.keep.ammo ? c.mags : fresh.mags,
         reserve: this.keep.ammo ? c.reserve : fresh.reserve,
+        // ARSENAL: weapons carried twice go with the weapons (their left guns empty when the ammunition is not kept).
+        ...(this.keep.weapons && c.dual ? { dual: this.keep.ammo ? c.dual : { ...c.dual, left: {} } } : {}),
         ...(this.keep.ammo && c.backpack ? { backpack: c.backpack } : {}),
         // PWR: power-ups that last the entire game come along whatever else is kept.
         ...(c.powers?.length ? { powers: c.powers } : {}),
@@ -2464,6 +2505,8 @@ export class Game {
       reserve: { ...this.reserve },
       weapon: this.held,
       ...(this.backpack > 1 ? { backpack: this.backpack } : {}),
+      // ARSENAL: weapons carried twice come along to the next map.
+      ...(this.dual.save() ? { dual: this.dual.save() } : {}),
       ...(this.flags.size ? { flags: [...this.flags] } : {}),
       ...(this.handedKeys.size ? { keys: [...this.handedKeys] } : {}),
       ...(this.gamePowers().length ? { powers: this.gamePowers() } : {}),
@@ -2579,6 +2622,9 @@ export class Game {
     this.mags = { ...kit.mags };
     this.reserve = { ...noAmmo(), ...kit.reserve };
     this.weapon = this.defs[kit.weapon] ? kit.weapon : (this.owned.values().next().value ?? 'knife');
+    // ARSENAL: weapons carried twice come along with the weapons (none at a fresh start); the wheel is closed.
+    this.dual.load(kit.dual, this.owned, (w) => this.defs[w]?.magazine ?? 0);
+    this.wheel = null;
     this.needWeapons(this.owned);
     // PWR: power-ups that last the entire game, brought along from the last map.
     for (const id of kit.powers ?? [])
@@ -2659,7 +2705,8 @@ export class Game {
       this.onFrame?.(dt);
       // While the graphics card is being reset nothing can be seen, so the game waits.
       if (!this.paused && !this.timeHeld && !this.renderer.lost) {
-        this.acc += dt;
+        // ARSENAL: the weapon wheel open may slow or stop the game (the player's option; alone only).
+        this.acc += dt * this.wheelSpeed();
         while (this.acc >= TICK) {
           this.tick(TICK);
           this.acc -= TICK;
@@ -2685,6 +2732,8 @@ export class Game {
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) this.controls.fire = false;
+    // ARSENAL: pausing closes the weapon wheel without a change.
+    if (paused) this.cancelWheel();
     this.env?.setPaused(paused);
     this.updateAudio();
   }
@@ -2738,6 +2787,14 @@ export class Game {
       return true;
     }
     if (w === (this.switchTo ?? this.weapon)) return true;
+    this.startSwitch(w);
+    return true;
+  }
+
+  /** Lower the weapon in hand and raise `w` (it may be the same one: ARSENAL, coming back up as one or two). */
+  private startSwitch(w: WeaponId): void {
+    // ARSENAL: a change between one and two of the weapon being lowered is the player's choice all the same.
+    if (this.dual.pending && this.dual.pending.w !== w) this.applyDualPending();
     this.switchTo = w;
     this.reloadLeft = 0;
     this.anim = null;
@@ -2748,7 +2805,6 @@ export class Game {
     // Nothing of the old weapon's comes out later (a pump or a reload cut short keeps its case).
     this.ejects.length = 0;
     this.cycling = null;
-    return true;
   }
 
   /**
@@ -2767,6 +2823,270 @@ export class Game {
     const owned = ALL_WEAPON_IDS.filter((w) => this.owned.has(w));
     const cur = owned.indexOf(this.held);
     this.selectWeapon(owned[(cur + dir + owned.length) % owned.length]);
+  }
+
+  // ------------------------------------------------------------ ARSENAL: dual-wielding and the weapon wheel
+
+  /** ARSENAL: `w` can be held two at a time here (its metadata, a gun fired from the hand, and never online). Cached per weapon. */
+  private dualAllowed(w: WeaponId): boolean {
+    if (this.net) return false;
+    let ok = this.dualOk.get(w);
+    if (ok === undefined) this.dualOk.set(w, (ok = canDual(this.defs[w])));
+    return ok;
+  }
+  private dualOk = new Map<WeaponId, boolean>();
+
+  /** ARSENAL: two of the weapon in hand now: carried twice, the player's choice, allowed here, and not during a quick melee swing. */
+  private dualNow(): boolean {
+    const w = this.weapon;
+    return this.dual.twins.size > 0 && this.dual.on.has(w) && this.dual.twins.has(w) && !this.quick && this.dualAllowed(w);
+  }
+
+  /** ARSENAL: the player's choice for `w`, counting a change waiting for the weapon to be lowered. */
+  private dualChosen(w: WeaponId): boolean {
+    const p = this.dual.pending;
+    return p && p.w === w ? p.on : this.dual.on.has(w);
+  }
+
+  /** ARSENAL: a change waiting for the weapon to be lowered becomes the player's choice. */
+  private applyDualPending(): void {
+    const p = this.dual.pending;
+    this.dual.pending = null;
+    if (!p) return;
+    if (p.on) this.dual.on.add(p.w);
+    else this.dual.on.delete(p.w);
+  }
+
+  /**
+   * ARSENAL: hold `w` as two (`on`) or one: the player's choice, kept until they change it (for this weapon, wherever it
+   * is taken out). The weapon in hand goes down and comes back up the new way; another weapon is taken out that way.
+   * False when it cannot be done (not carried twice, not allowed here, dead).
+   */
+  chooseDual(w: WeaponId, on: boolean): boolean {
+    if (!this.owned.has(w) || this.dead || this.finished) return false;
+    if (on && (!this.dual.twins.has(w) || !this.dualAllowed(w))) return false;
+    if (this.dual.offer?.w === w) this.dual.offer = null;
+    if (this.quick) {
+      // A quick melee swing finishes first (COMBAT: held swinging ends); the gun asked for comes back up the chosen way.
+      this.quickHolding = false;
+      this.dual.pending = null;
+      if (on) this.dual.on.add(w);
+      else this.dual.on.delete(w);
+      this.quick.next = w === this.quick.gun ? undefined : w;
+      return true;
+    }
+    const held = this.switchTo ?? this.weapon;
+    if (w !== held) {
+      if (on) this.dual.on.add(w);
+      else this.dual.on.delete(w);
+      return this.selectWeapon(w);
+    }
+    if (this.dualChosen(w) === on) return true;
+    this.dual.pending = { w, on };
+    // Lowered and raised again (switching, as to another weapon: a reload or a burst under way stops).
+    this.startSwitch(w);
+    return true;
+  }
+
+  /**
+   * ARSENAL: the Dual-wield key (B): takes the two weapons just picked up (the choice offered), else holds the weapon in
+   * hand as two, or as one again, when the player carries two of it. False when there was nothing to do.
+   */
+  toggleDual(): boolean {
+    if (this.dead || this.finished) return false;
+    const o = this.dual.offer;
+    if (o && this.time <= o.until && this.owned.has(o.w)) {
+      this.dual.offer = null;
+      return this.chooseDual(o.w, true);
+    }
+    const w = this.held;
+    if (this.dual.twins.has(w) && this.dualAllowed(w)) return this.chooseDual(w, !this.dualChosen(w));
+    if (this.dualAllowed(w)) this.onMessage(`Find a second ${this.defs[w].name.toLowerCase()} to hold one in each hand.`);
+    return false;
+  }
+
+  /** ARSENAL: keep the two weapons just picked up separate (the choice offered; letting it go by does the same). */
+  declineDual(): void {
+    this.dual.offer = null;
+    this.updateHud();
+  }
+
+  /**
+   * ARSENAL: a second copy of `w` is taken: the player carries two (never more), the second gun with an empty magazine
+   * (the pickup's ammunition goes to the spare ammunition, as a copy's always did: no rounds out of nowhere), and the
+   * choice to hold the two together or keep them separate is offered. Nothing changes until the player chooses.
+   */
+  private gainSecond(w: WeaponId): void {
+    this.dual.twins.add(w);
+    this.dual.left[w] = 0;
+    this.dual.fresh.add(w);
+    this.dual.offer = { w, until: this.time + OFFER_TIME };
+  }
+
+  /**
+   * ARSENAL: two guns come up: a second gun held for the first time is loaded from the spare ammunition as it comes up
+   * (rounds the player has, never new ones); after that each keeps its own magazine and reloads as usual.
+   */
+  private raiseDual(): void {
+    this.dual.resetHands();
+    const w = this.weapon;
+    if (!this.dualNow() || !this.dual.fresh.has(w)) return;
+    this.dual.fresh.delete(w);
+    const a = WEAPON_AMMO[w];
+    if (!a || this.pooled(w)) return;
+    const take = Math.max(0, Math.min(this.defs[w].magazine - this.dual.leftOf(w), this.reserve[a]));
+    this.dual.left[w] = this.dual.leftOf(w) + take;
+    this.reserve[a] -= take;
+  }
+
+  /** ARSENAL: the weapon wheel is open (no shooting or melee meanwhile). */
+  get wheelOpen(): boolean {
+    return this.wheel !== null;
+  }
+
+  /** ARSENAL: the wheel's entry for what is in hand now (two of it when the player holds two). */
+  private currentWheelId(): string {
+    const w = this.held;
+    return wheelId(w, this.dual.twins.has(w) && this.dualChosen(w) && this.dualAllowed(w));
+  }
+
+  /**
+   * ARSENAL: the weapon wheel's entries: each weapon carried (once: never a duplicate), in slot order, and two of a weapon
+   * carried twice as its own entry. Its ammunition, and whether it is empty or locked (not allowed here).
+   */
+  wheelEntries(): WheelEntry[] {
+    const out: WheelEntry[] = [];
+    const ids = ALL_WEAPON_IDS.filter((w) => this.owned.has(w) && this.defs[w]);
+    const order = [...ids].sort((a, b) => this.defs[a].slot - this.defs[b].slot || ids.indexOf(a) - ids.indexOf(b));
+    for (const w of order) {
+      const def = this.defs[w];
+      const a = WEAPON_AMMO[w];
+      // (EX: the weapon library's explosives too: their own block.)
+      const kind = isMelee(w) ? 'melee' : def.explosive || (def.projectile && def.projectile.radius > 0) ? 'explosive' : def.thrown ? 'thrown' : 'gun';
+      const pool = this.pooled(w);
+      const gun = def.magazine > 0 && !isMelee(w);
+      const mag = gun ? (pool ? this.reserve[a!] : (this.mags[w] ?? 0)) : null;
+      const spare = gun && a && !pool ? this.reserve[a] : null;
+      // A weapon that uses several rounds a shot (a vortex charge: 15 energy cells a throw) is usable only with that many.
+      const cost = Math.max(1, def.ammoPerShot ?? 1);
+      const dry = (n: number | null) => !!a && gun && !def.infinite && (pool ? (n ?? 0) : (n ?? 0) + (spare ?? 0)) < cost;
+      const why = cost > 1 ? `Needs ${cost} ${AMMO_NAMES[a!]?.toLowerCase() ?? 'rounds'} a shot` : 'No ammunition';
+      out.push({
+        id: w,
+        weapon: w,
+        dual: false,
+        name: def.name,
+        slot: def.slot,
+        kind,
+        ammo: mag,
+        spare,
+        state: dry(mag) ? 'empty' : 'ready',
+        ...(dry(mag) ? { note: why } : {}),
+      });
+      if (!this.dual.twins.has(w)) continue;
+      const both = mag === null ? null : pool ? mag : mag + this.dual.leftOf(w);
+      const locked = !this.dualAllowed(w);
+      out.push({
+        id: wheelId(w, true),
+        weapon: w,
+        dual: true,
+        name: `${def.name} ×2`,
+        slot: def.slot,
+        kind,
+        ammo: both,
+        spare,
+        state: locked ? 'locked' : dry(both) ? 'empty' : 'ready',
+        ...(locked ? { note: this.net ? 'Not in online games' : 'Cannot be held two at a time' } : {}),
+      });
+    }
+    return out;
+  }
+
+  /** ARSENAL: open the weapon wheel from one input (keys, pad, touch); it stays open while any of them holds it. */
+  openWheel(source: string): boolean {
+    if (this.wheel) {
+      this.wheel.by.add(source);
+      return true;
+    }
+    if (this.dead || this.finished || this.paused || this.storyRunner.cutscene || this.talk.holds) return false;
+    const cur = this.currentWheelId();
+    this.wheel = { by: new Set([source]), start: cur, pick: cur, x: 0, y: 0 };
+    // No shot while it is open: a bow's draw is let down (as a reload does), a burst stops.
+    if (this.drawing) {
+      this.drawing = false;
+      this.drawn = 0;
+      this.drawCancelled = true;
+    }
+    this.burstLeft = 0;
+    this.quickQueued = false;
+    this.updateHud();
+    return true;
+  }
+
+  /** ARSENAL: an input lets go of the wheel. Once none holds it, the entry pointed at is taken out (none new: no change). */
+  closeWheel(source: string): void {
+    const wh = this.wheel;
+    if (!wh) return;
+    wh.by.delete(source);
+    if (wh.by.size) return;
+    this.wheel = null;
+    if (wh.pick !== wh.start) this.takeWheelEntry(wh.pick);
+    this.updateHud();
+  }
+
+  /** ARSENAL: close the wheel with no change (paused, dead, a cutscene, the window left). */
+  cancelWheel(): void {
+    if (!this.wheel) return;
+    this.wheel = null;
+    this.updateHud();
+  }
+
+  /** ARSENAL: the mouse (or a finger) moved while the wheel is open, in pixels: past a small dead zone it points that way. */
+  wheelPoint(dx: number, dy: number): void {
+    const wh = this.wheel;
+    if (!wh) return;
+    wh.x += dx;
+    wh.y += dy;
+    const m = Math.hypot(wh.x, wh.y);
+    if (m > WHEEL_REACH) {
+      wh.x *= WHEEL_REACH / m;
+      wh.y *= WHEEL_REACH / m;
+    }
+    if (m >= WHEEL_DEAD) this.pointWheel(wh.x, wh.y);
+  }
+
+  /** ARSENAL: a stick's direction while the wheel is open (−1 … 1, y down): pushed far enough, it points that way. */
+  wheelStick(x: number, y: number): void {
+    if (this.wheel && Math.hypot(x, y) >= WHEEL_STICK) this.pointWheel(x, y);
+  }
+
+  /** ARSENAL: point straight at an entry (a finger or a click on it). Locked entries cannot be picked. */
+  wheelSelect(id: string): void {
+    if (this.wheel && this.wheelEntries().some((e) => e.id === id && e.state !== 'locked')) {
+      this.wheel.pick = id;
+      this.updateHud();
+    }
+  }
+
+  private pointWheel(x: number, y: number): void {
+    const e = entryAt(this.wheelEntries(), x, y);
+    if (!e || e.state === 'locked' || !this.wheel || this.wheel.pick === e.id) return;
+    this.wheel.pick = e.id;
+    this.updateHud();
+  }
+
+  /** ARSENAL: take out a wheel entry: a weapon carried twice as two or one (the player's choice from now on), else the weapon. */
+  private takeWheelEntry(id: string): void {
+    const { weapon, dual } = fromWheelId(id);
+    if (!this.owned.has(weapon)) return;
+    if (this.dual.twins.has(weapon)) this.chooseDual(weapon, dual);
+    else this.selectWeapon(weapon);
+  }
+
+  /** ARSENAL: how fast game time runs now: the player's option slows or stops it while the wheel is open (alone, never online). */
+  private wheelSpeed(): number {
+    if (!this.wheel || this.wheelTime === 'normal' || this.net || this.match) return 1;
+    return this.wheelTime === 'pause' ? 0 : 0.3;
   }
 
   /** Give a weapon with a full magazine and some spare ammunition (tests and the debug panel). */
@@ -2830,7 +3150,7 @@ export class Game {
 
   /** Run the simulation for `seconds` straight away with fixed controls (tests). */
   simulate(input: Partial<Controls> & Actions, seconds: number): void {
-    const { use, jump, reload, melee, weapon, cycle, lookX, lookY, ...held } = input;
+    const { use, jump, reload, melee, weapon, cycle, dual, lookX, lookY, ...held } = input;
     Object.assign(this.controls, { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false, fire: false, aim: false, rise: 0, meleeHeld: false }, held);
     if (use) this.use();
     if (jump) this.jump();
@@ -2838,6 +3158,7 @@ export class Game {
     if (melee) this.quickMelee();
     if (weapon) this.selectWeapon(weapon);
     if (cycle) this.cycleWeapon(cycle);
+    if (dual) this.toggleDual();
     if (lookX || lookY) this.addLook(lookX ?? 0, lookY ?? 0);
     const n = Math.round(seconds / TICK);
     for (let i = 0; i < n; i++) this.tick(TICK);
@@ -3078,6 +3399,8 @@ export class Game {
    * turns: it never turns the view by itself and never snaps.
    */
   padLook(dx: number, dy: number, dt: number, o: { ads: number; assist: { on: boolean | null; strength: number | null }; active: boolean }): void {
+    // ARSENAL: with the weapon wheel open the stick points at a weapon (wheelStick) instead of turning.
+    if (this.wheel) return;
     const e = this.aimEase();
     const ads = e > 0 ? 1 + e * (o.ads - 1) : 1;
     const c = controllerOf(this.settings);
@@ -3094,6 +3417,8 @@ export class Game {
 
   /** Mouse look: aim assist's slowdown and friction too, only when the creator gave them to the mouse (never the following). */
   mouseLook(dx: number, dy: number, assist: { on: boolean | null; strength: number | null }): void {
+    // ARSENAL: with the weapon wheel open the mouse points at a weapon instead of turning.
+    if (this.wheel) return this.wheelPoint(dx, dy);
     const c = controllerOf(this.settings);
     let scale = 1;
     if (c.mouse) {
@@ -4899,13 +5224,17 @@ export class Game {
     const pool = this.pooled(hw);
     // The weapon in hand may not aim (a knife just switched to, or after a quick load): then there is no aim to show.
     const wa = this.weaponAim();
+    // ARSENAL: two of the weapon in hand; the wheel closes by itself when the player can no longer use it.
+    const dual = this.dualNow();
+    if (this.wheel && (this.dead || this.finished || this.storyRunner.cutscene)) this.wheel = null;
+    const offer = this.dual.offer && this.time <= this.dual.offer.until && this.owned.has(this.dual.offer.w) ? this.dual.offer.w : null;
     const hud: Hud = {
       floorName: floor.name,
       prompt,
       health: this.health,
       armor: this.armor,
       weapon: hw,
-      weaponName: def.name,
+      weaponName: dual ? `${def.name} ×2` : def.name,
       ammo: pool ? this.reserve[ammoType!] : def.magazine ? this.mags[hw] : null,
       magazine: pool ? 0 : def.magazine,
       reserve: pool ? null : ammoType ? this.reserve[ammoType] : null,
@@ -4928,6 +5257,9 @@ export class Game {
       draw: this.drawing ? Math.round(this.drawn * 10) / 10 : null,
       breath: this.underNow || this.air < AIR_TIME ? Math.round((this.air / AIR_TIME) * 20) / 20 : null,
       checkpoint: this.checkpoint?.save ? this.checkpoint.n : 0,
+      ...(dual ? { dual: { left: pool ? null : this.dual.leftOf(hw) } } : {}),
+      ...(offer ? { dualOffer: { weapon: offer, name: this.defs[offer].name } } : {}),
+      ...(this.wheel ? { wheel: { entries: this.wheelEntries(), pick: this.wheel.pick, current: this.wheel.start } } : {}),
     };
     const key = JSON.stringify(hud);
     if (key !== this.hudKey) {
@@ -4945,7 +5277,12 @@ export class Game {
   // ------------------------------------------------------------ weapons
 
   private tickWeapon(dt: number): void {
-    const c = this.assistFire && !this.controls.fire ? { ...this.controls, fire: true } : this.controls;
+    const held = this.assistFire && !this.controls.fire ? { ...this.controls, fire: true } : this.controls;
+    // ARSENAL: no shooting, heavy attack or quick melee while the weapon wheel is open.
+    const c = this.wheel ? { ...held, fire: false, aim: false, meleeHeld: false } : held;
+    if (this.wheel) this.quickQueued = false;
+    // ARSENAL: the choice offered for a second copy goes away after a while (not choosing keeps them separate).
+    if (this.dual.offer && this.time > this.dual.offer.until) this.dual.offer = null;
     // While fire is held the wait may run below 0, so the part of a tick past the moment the weapon was ready
     // counts towards the next shot (automatic weapons keep their full shots per second). Let go, it stops at 0.
     this.cooldown = c.fire ? this.cooldown - dt : Math.max(0, this.cooldown - dt);
@@ -4969,6 +5306,8 @@ export class Game {
         if (this.anim.i >= this.anim.frames.length) this.anim = null;
       }
     }
+    // ARSENAL: each of two guns' own firing animation.
+    this.dual.stepAnims(dt);
     // GM Reloading off ("Classic"): a magazine's rounds (a weapon picked up, carried in, topped up) join the ammunition.
     if (!reloadingOn(this.settings)) this.poolMagazines();
     // GM Quick Melee: a press counts once, when it comes (never saved up for later). Held (COMBAT), the swinging it
@@ -4998,6 +5337,9 @@ export class Game {
         if (this.cooldown > 0) this.restUntil.set(this.weapon, this.time + this.cooldown);
         this.weapon = this.switchTo;
         this.switchTo = null;
+        // ARSENAL: a change between one and two of it is made now that it is down; the hands start again.
+        this.applyDualPending();
+        this.raiseDual();
         this.spin = 0;
         // The new weapon comes up at rest (the view's kick keeps settling: it is the player's view).
         feelSettleWeapon(this.kick);
@@ -5048,6 +5390,8 @@ export class Game {
       this.startReload();
       if (this.reloadLeft > 0) return;
     }
+    // ARSENAL: two guns in hand fire in turn (tickDual).
+    if (this.dualNow()) return this.tickDual(c, def, dt);
     if (!c.fire) this.dryFired = false;
     if (!c.fire) this.semiHeld = false;
     if (def.magazine && this.loaded(w) === 0) this.burstLeft = 0;
@@ -5117,6 +5461,57 @@ export class Game {
   }
 
   /**
+   * ARSENAL: two guns in hand (src/runtime/dualWield.ts). While fire is held they fire in turn, right then left, each
+   * when its own wait between shots is over and the weapon's cadence (dual.cadence) has passed since the other's shot:
+   * never both at once. Each shot is the gun's own (fire(): its round, flash, kick, sound, pellets and damage). One with
+   * an empty magazine lets the other fire alone; both empty, they reload together (nothing left: a click, and another
+   * weapon). Letting go stops at once. A burst weapon fires one round a turn.
+   */
+  private tickDual(c: Controls, def: WeaponDef, dt: number): void {
+    const w = this.weapon;
+    const d = this.dual;
+    if (!c.fire) {
+      this.dryFired = false;
+      this.semiHeld = false;
+    }
+    if (this.loaded(w, 'L') <= 0 && this.loaded(w, 'R') <= 0) {
+      if (this.cooldown > 1e-9) return;
+      const a = WEAPON_AMMO[w];
+      if (a && this.reserve[a] > 0) {
+        this.startReload(Math.max(-dt, Math.min(0, this.cooldown)));
+        return;
+      }
+      if (c.fire && !this.dryFired) {
+        this.dryFired = true;
+        this.cooldown = 0.35;
+        this.play('empty');
+        if (a) this.onMessage(`Out of ${AMMO_NAMES[a].toLowerCase()}.`);
+        const next = this.bestWeapon();
+        if (next && next !== w) this.selectWeapon(next);
+      }
+      return;
+    }
+    if (!c.fire || this.cooldown > 1e-9 || (def.semi && this.semiHeld)) return;
+    const ready = (s: Side) => this.loaded(w, s) > 0 && this.time >= d.readyOf(w, s) - 1e-9;
+    const other = otherSide(d.next);
+    const side = ready(d.next) ? d.next : this.loaded(w, d.next) <= 0 && ready(other) ? other : null;
+    if (!side) return;
+    // Carry over only the part of this tick past the moment it was ready (as one weapon does).
+    const over = this.cooldown > -dt ? Math.min(0, this.cooldown) : 0;
+    const keep = this.anim;
+    d.side = side;
+    this.fire(def.burst ? { ...def, burst: undefined } : def);
+    d.side = null;
+    d.setReady(w, side, this.time + this.cooldown);
+    d.anim[side] = this.anim;
+    d.shotAt[side] = this.time;
+    this.anim = keep;
+    d.next = otherSide(side);
+    this.cooldown = dualOf(def).cadence + over;
+    if (def.semi) this.semiHeld = true;
+  }
+
+  /**
    * GM Reloading off ("Classic", Game settings → Game mode): this weapon fires straight from its ammunition, with no
    * magazine. Not a close-up weapon, one with no kind of ammunition or one that never runs out (a Weapon Studio choice).
    */
@@ -5125,9 +5520,9 @@ export class Game {
     return !!d && d.magazine > 0 && !!WEAPON_AMMO[w] && !d.infinite && !reloadingOn(this.settings);
   }
 
-  /** Rounds this weapon can fire before it needs a reload (Reloading off: all its ammunition). */
-  private loaded(w: WeaponId): number {
-    return this.pooled(w) ? this.reserve[WEAPON_AMMO[w]!] : this.mags[w];
+  /** Rounds this weapon can fire before it needs a reload (Reloading off: all its ammunition). ARSENAL: `side` 'L': its left gun's. */
+  private loaded(w: WeaponId, side: Side = 'R'): number {
+    return this.pooled(w) ? this.reserve[WEAPON_AMMO[w]!] : side === 'L' ? this.dual.leftOf(w) : this.mags[w];
   }
 
   /** GM Reloading off: the rounds in carried weapons' magazines join their ammunition (up to the most that can be carried). */
@@ -5137,6 +5532,14 @@ export class Game {
       const a = WEAPON_AMMO[w]!;
       this.reserve[a] = Math.min(this.maxAmmo(a), this.reserve[a] + this.mags[w]);
       this.mags[w] = 0;
+    }
+    // ARSENAL: and the left guns' of weapons carried twice.
+    for (const w of this.dual.twins) {
+      const n = this.dual.leftOf(w);
+      if (!this.pooled(w) || !(n > 0)) continue;
+      const a = WEAPON_AMMO[w]!;
+      this.reserve[a] = Math.min(this.maxAmmo(a), this.reserve[a] + n);
+      this.dual.left[w] = 0;
     }
   }
 
@@ -5257,6 +5660,12 @@ export class Game {
       const take = Math.min(def.magazine - this.mags[w], this.reserve[ammoType]);
       this.mags[w] += take;
       this.reserve[ammoType] -= take;
+      // ARSENAL: two guns: the left one is filled too, from what is left of the same ammunition.
+      if (this.dualNow()) {
+        const more = Math.max(0, Math.min(def.magazine - this.dual.leftOf(w), this.reserve[ammoType]));
+        this.dual.left[w] = this.dual.leftOf(w) + more;
+        this.reserve[ammoType] -= more;
+      }
     }
   }
 
@@ -5264,12 +5673,16 @@ export class Game {
   private startReload(from?: number): void {
     const def = this.defs[this.weapon];
     const a = WEAPON_AMMO[this.weapon];
-    if (!def.magazine || !a || this.mags[this.weapon] >= def.magazine || this.reserve[a] <= 0) return;
+    // ARSENAL: two guns reload together when either is short (both go down out of view: dualReloadDip).
+    const dual = this.dualNow();
+    const leftShort = dual ? def.magazine - this.dual.leftOf(this.weapon) : 0;
+    if (!def.magazine || !a || (this.mags[this.weapon] >= def.magazine && leftShort <= 0) || this.reserve[a] <= 0) return;
     // GM Reloading off ("Classic"): nothing to reload, the reload key does nothing.
     if (this.pooled(this.weapon)) return;
+    if (dual) this.dual.anim = { L: null, R: null };
     // An empty magazine takes the weapon's empty reload (chambering a round as well) when it has one; a tactical
     // reload (rounds still in it) the normal one.
-    this.reloadEmpty = this.mags[this.weapon] <= 0;
+    this.reloadEmpty = this.mags[this.weapon] <= 0 && (!dual || this.dual.leftOf(this.weapon) <= 0);
     const time = this.reloadEmpty && def.reloadEmpty && def.reloadEmpty > 0 ? def.reloadEmpty : def.reload;
     this.reloadTotal = time;
     this.reloadLeft = from === undefined ? Math.max(TICK, time) : time + from;
@@ -5285,7 +5698,9 @@ export class Game {
     // (EX: so does a thrown or laid charge: no gun's reload sound.)
     if (def.archery?.draw || (def.thrown && def.reload < 0.3) || def.explosive?.thrown) return;
     // Its sound fitted to the weapon and to the time this reload takes (over before the reload is).
-    this.play(def.archery ? 'crossbow_reload' : 'reload', { reload: reloadCue(def, this.reloadLeft, Math.min(def.magazine - this.mags[this.weapon], this.reserve[a]), this.reloadEmpty) });
+    this.play(def.archery ? 'crossbow_reload' : 'reload', {
+      reload: reloadCue(def, this.reloadLeft, Math.min(def.magazine - this.mags[this.weapon] + Math.max(0, leftShort), this.reserve[a]), this.reloadEmpty),
+    });
   }
 
   /** Fire once. `drawn`: how far a bow was drawn (0 to 1; everything else fires at full strength). */
@@ -5295,6 +5710,8 @@ export class Game {
     // launcher, a bow, a crossbow) still takes its reload time between shots, so it fires no faster than before.
     const pool = this.pooled(def.id);
     if (pool) this.reserve[WEAPON_AMMO[def.id]!] = Math.max(0, this.reserve[WEAPON_AMMO[def.id]!] - (def.ammoPerShot ?? 1));
+    // ARSENAL: the left gun of two fires from its own magazine.
+    else if (def.magazine && !def.infinite && this.dual.side === 'L') this.dual.left[def.id] = Math.max(0, this.dual.leftOf(def.id) - (def.ammoPerShot ?? 1));
     else if (def.magazine && !def.infinite) this.mags[def.id] = Math.max(0, this.mags[def.id] - (def.ammoPerShot ?? 1));
     this.cooldown = def.rate + (pool && def.magazine <= 1 ? def.reload : 0);
     if (def.burst) {
@@ -5353,7 +5770,7 @@ export class Game {
     // A spent case flies out of the gun (when its feel says); some shots show a tracer to where they went.
     if (!isMelee(def.id)) {
       if (def.feel) this.fx.shot();
-      else this.fx.fired(def.fx ?? def.id, WEAPON_AMMO[def.id], !!this.settings.hands?.left);
+      else this.fx.fired(def.fx ?? def.id, WEAPON_AMMO[def.id], this.handLeft());
       this.fx.tracer(def.fx ?? def.id, this.lastHit !== before ? this.lastHit : null);
     }
     this.shotFeel(def, drawn);
@@ -5382,13 +5799,18 @@ export class Game {
     const a = f.action;
     if (a.cycle > 0 && a.action !== 'none') this.cycling = { at: this.time + (f.casing.when === 'cycle' ? f.casing.delay : 0), len: a.cycle, kind: a.action };
     const c = f.casing;
-    const left = !!this.settings.hands?.left;
+    const left = this.handLeft();
     if (c.kind !== 'none') {
       if (c.when === 'shot' || (c.when === 'cycle' && c.delay <= 0)) this.fx.eject(c, left, def.id);
       else if (c.when === 'cycle') this.ejects.push({ left: c.delay, w: def.id, n: 1, reload: false });
       else this.spent[def.id] = Math.min(99, (this.spent[def.id] ?? 0) + 1);
     }
     if (c.discharge !== 'none') this.fx.discharge(c.discharge, left);
+  }
+
+  /** The side the gun firing now throws its cases from: ARSENAL: the left one of two guns; else the player's hand (Hands → left-handed). */
+  private handLeft(): boolean {
+    return this.dual.side ? this.dual.side === 'L' : !!this.settings.hands?.left;
   }
 
   /** Cases due out: each comes out on time, from the weapon still in hand (a switch or a death drops them). */
@@ -6604,7 +7026,10 @@ export class Game {
         const a = WEAPON_AMMO[w];
         const isNew = !this.owned.has(w);
         const extra = a ? Math.max(1, Math.round(WEAPON_PICKUP_AMMO[w] * ammoScale)) : 0;
-        if (!isNew && (!a || this.reserve[a] >= this.maxAmmo(a))) return false; // nothing to gain: leave it
+        // ARSENAL: a second copy of a weapon that can be dual-wielded is worth taking even with full ammunition (the second
+        // gun); never a third (at most two of any weapon). Nothing about what is in hand changes until the player chooses.
+        const second = !isNew && !this.dual.twins.has(w) && this.dualAllowed(w);
+        if (!isNew && !second && (!a || this.reserve[a] >= this.maxAmmo(a))) return false; // nothing to gain: leave it
         // Deathmatch weapons that stay: each player takes each one once.
         if (!isNew && this.versus && this.match?.settings[this.mode as 'deathmatch' | 'team'].weaponsStay) return false;
         if (dry) return true;
@@ -6615,10 +7040,14 @@ export class Game {
         if (a) this.reserve[a] = Math.max(had, Math.min(this.maxAmmo(a), had + extra));
         const added = a ? this.reserve[a] - had : 0;
         if (isNew) this.selectWeapon(w);
+        if (second) this.gainSecond(w);
         this.onMessage(
           isNew
             ? `You got the ${this.defs[w].name.toLowerCase()}! Key ${this.defs[w].slot} selects it.`
-            : `${this.defs[w].name}: +${added} ${AMMO_NAMES[a!].toLowerCase()}.`,
+            : second
+              ? // (AR-12: the ammunition said first, in the same words as for any copy.)
+                `${this.defs[w].name}: ${added ? `+${added} ${AMMO_NAMES[a!].toLowerCase()}, ` : ''}a second one.`
+              : `${this.defs[w].name}: +${added} ${AMMO_NAMES[a!].toLowerCase()}.`,
         );
         this.play('pickup');
       } else if (info.ammo) {
@@ -6635,11 +7064,15 @@ export class Game {
         // Rocks, javelins… only for the thrown weapons the player has.
         const kinds = AMMO_TYPES.filter((t) => !THROWN_AMMO.includes(t) || owned.some((w) => WEAPON_AMMO[w] === t));
         // (GM Reloading off: no magazines to fill, only the ammunition.)
-        const short = kinds.some((t) => this.reserve[t] < this.maxAmmo(t)) || owned.some((w) => !this.pooled(w) && this.mags[w] < this.defs[w].magazine);
+        // (ARSENAL: the left gun of a weapon carried twice counts, and is filled, too.)
+        const leftShort = (w: WeaponId) => this.dual.twins.has(w) && this.dual.leftOf(w) < this.defs[w].magazine;
+        const short =
+          kinds.some((t) => this.reserve[t] < this.maxAmmo(t)) || owned.some((w) => !this.pooled(w) && (this.mags[w] < this.defs[w].magazine || leftShort(w)));
         if (!short) return false; // all full: leave it for later
         if (dry) return true;
         for (const t of kinds) this.reserve[t] = Math.max(this.reserve[t], this.maxAmmo(t));
         for (const w of owned) this.mags[w] = this.defs[w].magazine;
+        for (const w of owned) if (this.dual.twins.has(w) && !this.pooled(w)) this.dual.left[w] = this.defs[w].magazine;
         this.onMessage('Max ammo: every weapon is full.');
         this.play('ammo');
         this.sting('item');
@@ -7656,7 +8089,12 @@ export class Game {
   }
 
   private canAim(): boolean {
-    return !!this.weaponAim() && !this.dead && !this.finished;
+    return (!!this.weaponAim() || this.dualZooms()) && !this.dead && !this.finished;
+  }
+
+  /** ARSENAL: aiming with two guns in hand zooms the camera (when the game has aiming and the creator's zoom is above 1). */
+  private dualZooms(): boolean {
+    return this.settings.aim.mode !== 'off' && dualZoomOf(this.settings.aim).zoom > 1 && this.dualNow();
   }
 
   /** Raise or lower the weapon towards where the player wants it. Switching, reloading and cutscenes lower it. */
@@ -7667,11 +8105,15 @@ export class Game {
       if (held && !this.aimHeldBefore) this.aimWant = !this.aimWant;
     } else this.aimWant = held;
     this.aimHeldBefore = held;
-    const can = this.canAim() && !scene && !this.switchTo && this.lowered === 0 && this.reloadLeft <= 0;
+    // ARSENAL: two guns in hand never aim down the sights (the camera zooms instead: below).
+    const dual = this.dualNow();
+    const can = !dual && this.canAim() && !scene && !this.switchTo && this.lowered === 0 && this.reloadLeft <= 0;
     if (!this.canAim() || this.switchTo) this.aimWant = this.aimWant && s.mode === 'toggle' && this.canAim() && !this.switchTo;
     const target = can && this.aimWant ? 1 : 0;
     const step = dt / Math.max(0.02, s.speed);
     this.aimT = target > this.aimT ? Math.min(target, this.aimT + step) : Math.max(target, this.aimT - step);
+    // ARSENAL: with two guns, holding aim eases the camera in (both guns stay where they are); letting go eases it back.
+    this.dual.tickZoom(dt, dual && this.aimWant && this.dualZooms() && !scene && !this.switchTo, s);
     // Holding the breath steadies a scope for a while; it comes back slowly.
     if (this.breathHeld()) this.breath = Math.max(0, this.breath - dt);
     else this.breath = Math.min(BREATH_TIME, this.breath + dt * 0.5);
@@ -7686,13 +8128,15 @@ export class Game {
   /** How many times closer the view is now. */
   private zoomNow(): number {
     const wa = this.weaponAim();
-    return wa ? 1 + (wa.zoom - 1) * this.aimEase() : 1;
+    // ARSENAL: times the camera zoom of aiming with two guns (1 otherwise).
+    return (wa ? 1 + (wa.zoom - 1) * this.aimEase() : 1) * this.dual.zoom(this.settings.aim);
   }
 
   /** Turning speed while aiming: slower the closer the view, times the creator's aiming sensitivity. */
   private lookScale(): number {
     const e = this.aimEase();
-    if (e <= 0) return 1;
+    // ARSENAL: zoomed in with two guns, turning is finer by as much (1 when not).
+    if (e <= 0) return 1 / this.dual.zoom(this.settings.aim);
     return (1 + e * (this.settings.aim.sensitivity / 100 - 1)) / this.zoomNow();
   }
 
@@ -8324,9 +8768,70 @@ export class Game {
 
   /** The weapon picture for this frame, moved by walking, switching and reloading; mirrored for a left-handed player. */
   private weaponOverlay(): OverlayItem[] | null {
+    // ARSENAL: two guns, one in each hand (the one-weapon view below is unchanged).
+    if (this.dualNow() && !this.dead) return this.dualOverlay();
     const items = this.weaponPicture();
     if (!items || !this.settings.hands?.left) return items;
     return items.map((it) => ({ ...it, x: VIEW_BASE.w - it.x - it.w, flip: true }));
+  }
+
+  /**
+   * ARSENAL: the two guns on screen (dualWield.ts placeDual): each hand's picture made as the one-weapon view makes it,
+   * with that gun's own animation, kick and the reload taking both down out of view; the right one moved to the right,
+   * the left one its mirror on the left. Left-handed players' mirroring does not apply: the two are symmetrical.
+   */
+  private dualOverlay(): OverlayItem[] | null {
+    const keep = this.anim;
+    const view = this.viewFrame;
+    const hands: Record<Side, OverlayItem[]> = { R: [], L: [] };
+    for (const side of ['R', 'L'] as const) {
+      this.anim = this.dual.anim[side];
+      this.dual.drawing = side;
+      hands[side] = this.weaponPicture() ?? [];
+      this.dual.frames[side === 'R' ? 0 : 1] = this.viewFrame;
+    }
+    this.anim = keep;
+    this.dual.drawing = null;
+    this.viewFrame = this.dual.frames[0] ?? view;
+    if (!hands.R.length && !hands.L.length) return null;
+    // Each gun held in one hand: the pictures with the support hand taken out (oneHand.ts), once they are made.
+    this.needOneHanded(this.weapon);
+    const one = (it: OverlayItem): OverlayItem => (this.oneHandReady.has(oneHandId(it.id)) ? { ...it, id: oneHandId(it.id) } : it);
+    return placeDual(hands.R.map(one), hands.L.map(one), this.dualAnchor(), VIEW_BASE);
+  }
+
+  /** ARSENAL: the one-handed pictures made so far (by picture id), and the weapons asked for. */
+  private oneHandReady = new Set<string>();
+  private oneHandAsked = new Set<WeaponId>();
+
+  /** ARSENAL: make a weapon's one-handed pictures for dual-wielding (once; not for the creator's own pictures). */
+  private needOneHanded(w: WeaponId): void {
+    if (this.oneHandAsked.has(w) || this.lookOf(`hand_${w}`)) return;
+    this.oneHandAsked.add(w);
+    const sleeve = this.mode === 'deathmatch' || this.mode === 'team' ? PLAYER_COLORS[fighterColor(this.me)] : null;
+    void loadOneHandedImages(w, handsFor(this.settings.hands, sleeve) ?? DEFAULT_HANDS)
+      .then((imgs) => {
+        if (!imgs.length) return;
+        this.renderer.addOverlayImages(imgs);
+        for (const im of imgs) this.oneHandReady.add(im.id);
+      })
+      .catch(() => undefined);
+  }
+
+  /** ARSENAL: the left and right edges of the weapon's resting picture as the one-weapon view draws it (two guns are placed by it). */
+  private dualAnchor(): { x0: number; x1: number } {
+    const bw = VIEW_BASE.w;
+    const def = this.defs[this.weapon];
+    const k = (def.viewScale ?? 1) * this.handScale();
+    const own = this.lookOf(`hand_${this.weapon}`);
+    if (own) {
+      const [w, h] = this.ownImages.get(own) ?? [64, 64];
+      const kk = Math.min((bw * 0.4) / w, (VIEW_BASE.h * 0.5) / h) * k;
+      return { x0: bw / 2 - (w * kk) / 2, x1: bw / 2 + (w * kk) / 2 };
+    }
+    const f = WEAPON_FRAMES[this.weapon]?.idle;
+    if (!f) return { x0: bw / 2 - 60, x1: bw / 2 + 60 };
+    return { x0: bw / 2 + (f.x - bw / 2) * k, x1: bw / 2 + (f.x + f.w - bw / 2) * k };
   }
 
   /** How big the weapon and hands are on screen (Game settings, Hands). */
@@ -8456,6 +8961,8 @@ export class Game {
 
   /** How a reload moves the weapon (its feel's reload movement): dipped out of view, tilted to load, cranked, pulled back. `t`: 0 … 1 through it. */
   private reloadMove(def: WeaponDef, t: number, dip: number): { dx: number; dy: number; rot: number; grow: number } {
+    // ARSENAL: two guns go down out of view together, are loaded there, and come back (dualWield.ts).
+    if (this.dual.drawing) return { dx: 0, dy: dualReloadDip(t), rot: 0, grow: 1 };
     const arc = Math.sin(t * Math.PI);
     switch (def.feel?.action.reload ?? 'dip') {
       case 'tilt':
@@ -8477,6 +8984,11 @@ export class Game {
    * weapon must not cover the crosshair (an aim picture hardly rises at all).
    */
   private kickOffset(def: WeaponDef, aimPic: boolean): { dx: number; dy: number; rot: number; grow: number } {
+    // ARSENAL: each of two guns kicks with its own shots only (and lags behind a turn as one does).
+    if (this.dual.drawing) {
+      const k = this.dual.kick(this.dual.drawing, this.time, def, this.motionScale());
+      return { ...k, dx: k.dx + this.turnLag };
+    }
     const f = def.feel;
     if (!f) return { dx: 0, dy: 0, rot: 0, grow: 1 };
     const fp = feelPicture(this.kick, this.time);
@@ -9463,6 +9975,8 @@ export class Game {
       this.reserve = { ...kit.reserve };
       this.weapon = kit.weapon;
       this.backpack = 1;
+      // ARSENAL: back with the start kit: nothing carried twice.
+      this.dual.clear();
     } else for (const a of AMMO_TYPES) this.reserve[a] = Math.max(this.reserve[a], kit.reserve[a]);
     this.switchTo = null;
     this.lowered = 0;
@@ -11641,6 +12155,8 @@ export class Game {
       ...(this.musicNow !== undefined ? { music: this.musicNow } : {}),
       ...(this.checkpoint ? { checkpoint: this.checkpoint } : {}),
       ...(this.objectivesDone ? { objectives: this.objectivesDone() } : {}),
+      // ARSENAL: weapons carried twice, the player's choice and the left guns' magazines (nothing when none: as before).
+      ...(this.dual.save() ? { dual: this.dual.save() } : {}),
     };
   }
 
@@ -11709,6 +12225,8 @@ export class Game {
     this.mags = { ...save.mags };
     this.reserve = { ...noAmmo(), ...save.reserve };
     this.weapon = this.defs[save.weapon] ? save.weapon : (this.owned.values().next().value ?? 'knife');
+    // ARSENAL: dual-wielding as it was (an older save: nothing carried twice).
+    this.dual.load(save.dual, this.owned, (w) => this.defs[w]?.magazine ?? 0);
     this.dropQuick(false);
     this.needWeapons(this.owned);
     this.keys = new Set(save.keys);
@@ -12680,6 +13198,18 @@ export class Game {
       torch: this.settings.flashlight.enabled ? { on: this.torch.on, battery: this.torch.battery, charging: this.charging !== null } : null,
       draw: this.drawing ? this.drawn : 0,
       aim: { t: this.aimT, zoom: this.zoomNow() },
+      dual: {
+        active: this.dualNow(),
+        twins: ALL_WEAPON_IDS.filter((w) => this.dual.twins.has(w)),
+        on: ALL_WEAPON_IDS.filter((w) => this.dual.twins.has(w) && this.dual.on.has(w)),
+        left: this.dual.twins.has(this.weapon) ? (this.pooled(this.weapon) ? null : this.dual.leftOf(this.weapon)) : null,
+        right: this.defs[this.weapon].magazine ? (this.pooled(this.weapon) ? null : this.mags[this.weapon]) : null,
+        next: this.dual.next,
+        zoom: this.dual.zoomT,
+        frames: this.dualNow() ? [...this.dual.frames] : [null, null],
+        offer: this.dual.offer && this.time <= this.dual.offer.until ? this.dual.offer.w : null,
+      },
+      wheel: this.wheel ? { entries: this.wheelEntries(), pick: this.wheel.pick, current: this.wheel.start } : null,
       shotsFlying: this.rockets.map((r) => ({
         kind: r.kind ?? 'rocket',
         x: r.x,

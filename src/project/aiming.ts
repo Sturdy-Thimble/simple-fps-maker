@@ -62,7 +62,16 @@ export interface AimSettings {
   breath: boolean;
   /** Where the weapon sits while aiming without its own aim picture: 0 (where it was) to 100 (the middle). */
   centre: number;
+  /**
+   * ARSENAL: aiming with two weapons (dual-wielding) zooms the camera instead of raising the sights: how many times
+   * closer (1 to 3; 1: no zoom) and the seconds it takes. Absent: 1.3 times in 0.2 s (src/runtime/dualWield.ts).
+   */
+  dualZoom?: number;
+  dualSpeed?: number;
 }
+
+/** ARSENAL: aiming with two weapons as it comes: 1.3 times closer in 0.2 s (AimSettings.dualZoom, dualSpeed). */
+export const DUAL_AIM = { zoom: 1.3, speed: 0.2 } as const;
 
 export const DEFAULT_AIM: AimSettings = { mode: 'hold', sensitivity: 100, speed: 0.15, slow: 60, spread: 40, sway: 30, breath: true, centre: 70 };
 
@@ -74,6 +83,8 @@ export const AIM_LIMITS = {
   sway: [0, 100],
   centre: [0, 100],
   zoom: [1.1, 10],
+  /** ARSENAL: the camera zoom while aiming with two weapons (1: none). */
+  dualZoom: [1, 3],
 } as const;
 
 /** Each weapon's aiming as it comes: every ranged weapon aims; melee weapons do not. */
@@ -128,6 +139,9 @@ export function normalizeAim(raw: unknown): AimSettings {
     sway: clamp(r.sway, AIM_LIMITS.sway, d.sway),
     breath: typeof r.breath === 'boolean' ? r.breath : d.breath,
     centre: clamp(r.centre, AIM_LIMITS.centre, d.centre),
+    // ARSENAL: the zoom with two weapons, kept only when the creator set it (older games have none: the default).
+    ...(typeof r.dualZoom === 'number' && Number.isFinite(r.dualZoom) ? { dualZoom: clamp(r.dualZoom, AIM_LIMITS.dualZoom, DUAL_AIM.zoom) } : {}),
+    ...(typeof r.dualSpeed === 'number' && Number.isFinite(r.dualSpeed) ? { dualSpeed: clamp(r.dualSpeed, AIM_LIMITS.speed, DUAL_AIM.speed) } : {}),
   };
 }
 

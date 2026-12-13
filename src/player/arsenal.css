@@ -1,0 +1,183 @@
+/* ARSENAL (owner 2026-12-12): the weapon wheel and the dual-wield choice (src/player/WeaponWheel.tsx). */
+
+.weapon-wheel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 30;
+  background: radial-gradient(circle at 50% 50%, rgba(6, 7, 9, 0.55) 0, rgba(6, 7, 9, 0.25) 46%, rgba(6, 7, 9, 0) 70%);
+}
+.wheel-ring {
+  position: relative;
+  border-radius: 50%;
+  flex: none;
+}
+.wheel-ring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(242, 163, 58, 0.25);
+  background: rgba(8, 9, 11, 0.35);
+}
+.wheel-entry {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 84px;
+  padding: 5px 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2, #444);
+  background: rgba(8, 9, 11, 0.82);
+  color: var(--text, #eee);
+  font: 600 12px var(--ui, sans-serif);
+  pointer-events: auto;
+  touch-action: none;
+  transition:
+    transform 0.08s,
+    border-color 0.08s,
+    background 0.08s;
+}
+.wheel-entry canvas {
+  image-rendering: pixelated;
+  display: block;
+}
+.wheel-entry.lit {
+  transform: translate(-50%, -50%) scale(1.14);
+  border-color: var(--accent, #f2a33a);
+  background: rgba(60, 38, 10, 0.92);
+  box-shadow: 0 0 0 2px rgba(242, 163, 58, 0.45);
+}
+.wheel-entry.current:not(.lit) {
+  border-color: rgba(242, 163, 58, 0.55);
+}
+.wheel-entry.empty {
+  opacity: 0.55;
+}
+.wheel-entry.empty .wheel-ammo {
+  color: #e05a4f;
+}
+.wheel-entry.locked {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+.wheel-entry.melee .wheel-ammo {
+  color: var(--text-2, #aaa);
+}
+.wheel-entry.explosive {
+  border-color: rgba(224, 90, 79, 0.6);
+}
+.wheel-entry.dual .wheel-name {
+  color: var(--accent-2, #ffc46b);
+}
+.wheel-name {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wheel-ammo {
+  font-weight: 500;
+  color: var(--text-2, #bbb);
+  font-variant-numeric: tabular-nums;
+}
+.wheel-lock {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+.wheel-slot-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 18px;
+}
+.wheel-pair {
+  position: relative;
+  display: block;
+}
+.wheel-pair canvas {
+  position: absolute;
+  bottom: 0;
+}
+.wheel-pair canvas.left {
+  left: 0;
+}
+.wheel-pair canvas.right {
+  right: 0;
+}
+.wheel-centre {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 150px;
+  text-align: center;
+  color: var(--text, #eee);
+  font: 500 12px var(--ui, sans-serif);
+  text-shadow: 0 1px 2px #000;
+}
+.wheel-centre b {
+  font-size: 15px;
+  color: var(--accent-2, #ffc46b);
+}
+.wheel-kind,
+.wheel-help {
+  color: var(--text-2, #bbb);
+  font-size: 11px;
+}
+
+.dual-offer {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 70px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(92vw, 560px);
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(8, 9, 11, 0.85);
+  border: 1px solid rgba(242, 163, 58, 0.55);
+  color: var(--text, #eee);
+  font: 600 14px var(--ui, sans-serif);
+  z-index: 25;
+}
+.dual-offer-btn {
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--line-2, #444);
+  background: rgba(30, 32, 36, 0.9);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: none;
+}
+.dual-offer-btn.yes {
+  border-color: var(--accent, #f2a33a);
+}
+.dual-offer-later {
+  flex-basis: 100%;
+  text-align: center;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--text-2, #bbb);
+}
+.play-ammo .dual-left {
+  margin-right: 2px;
+}

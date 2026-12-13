@@ -12,7 +12,7 @@ All the pictures were taken from the app itself, with a small demo project calle
 
 **[Quick start](#quick-start):** from nothing to a game you can share, in six steps.
 
-**[What's new since V1.0](#whats-new-since-v10):** the demo campaign, family-friendly options, ammo drops, power-up durations, environmental audio and safer recovery.
+**[What's new since V1.0](#whats-new-since-v10):** dual-wielding and the weapon wheel, the demo campaign, family-friendly options, ammo drops, power-up durations, environmental audio and safer recovery.
 
 1. [Getting started](#1-getting-started)
 2. [The editor at a glance](#2-the-editor-at-a-glance)
@@ -52,6 +52,7 @@ All the pictures were taken from the app itself, with a small demo project calle
 
 ## What's new since V1.0
 
+- **Two weapons at once and a weapon wheel:** pick up a second pistol, shotgun or rifle and choose to hold one in each hand; hold **X** (RB on a controller) for a wheel of every weapon carried. See [Two weapons at once and the weapon wheel](#two-weapons-at-once-and-the-weapon-wheel).
 - **A demo campaign to play and pull apart:** *The Long Way Round*, five maps of a zombie outbreak, one click from the home screen. See [The home screen](#the-home-screen).
 - **Family-friendly options for players:** **Disable Gore** and **Paintball Mode**, two switches in Options. See [Family-friendly options](#family-friendly-options-disable-gore-and-paintball-mode).
 - **Enemies sometimes drop ammo packs**, as often as **Game settings → Difficulty → Enemies that drop ammo** says. See [Game settings](#8-game-settings).
@@ -606,6 +607,13 @@ The weapon library's **Explosives** group (Weapons tab → Weapon library, or se
 - A mine you laid and a charge stuck to a wall are still there after a quick save is loaded or you go back to a checkpoint; anything still in the air is not.
 - Generated maps hand them out by theme: dynamite on frontier, survival and wasteland maps; mines, demolition charges, limpets, swarm and cluster launchers on military and industrial maps; limpets and the swarm launcher in hell; the vortex charge on sci-fi maps. As before, a map gets at most one kind of explosive, never early on the way, and Fantasy, Ancient and Prehistoric worlds get none.
 
+### Two weapons at once and the weapon wheel
+
+- **A second copy of a weapon:** walk over a second pistol (or revolver, submachine gun, shotgun, assault rifle or energy gun) and the game asks: **Dual-wield** (press **B**) or **Keep separate** (or just carry on). Nothing changes until the player chooses. Kept separate, the second copy only gives its ammunition, as before; it is still carried, so the player can change their mind later with **B** or the weapon wheel. A player carries at most two of any weapon. Sniper rifles, machine guns, launchers, bows, crossbows, thrown and melee weapons are never held two at a time, nor library weapons already drawn as a pair.
+- **With two:** one weapon in each hand, the left one the mirror of the right, each held in one hand. Hold fire and they fire in turn, right, left, right…, never both at once, each with its own magazine, flash, kick, sound and wait between shots; let go and they stop. Two shotguns each fire every pellet. **Aim** (right mouse button, Q, LT) zooms the view instead of raising the sights; both weapons stay where they are and the crosshair stays. **R** (or an empty pair) takes both down out of sight, loads both from the same ammunition and brings them back. With **Reloading** off both fire straight from the ammunition. The choice is kept for that weapon (number keys bring it up the same way) and in saves, checkpoints and the next map. It is not available in online games.
+- **The weapon wheel:** hold **X** (hold **RB** on a controller; hold the weapon button on a phone) and the weapons carried show in a ring with their pictures, names and ammunition, two of a weapon as its own entry, empty ones greyed. Move the mouse, a stick or the finger towards one and let go to take it out; let go without pointing elsewhere and nothing changes. No shooting or melee while it is open. A quick tap of **RB** or the phone's weapon button is still the next weapon. The game goes on while the wheel is open; players can choose **Slow motion** or **Pause** instead in **Options → Weapon wheel** (playing alone only).
+- **Game settings → Aiming → Two weapons:** how much the view zooms while aiming with two weapons (1 for no zoom) and how fast. With **Hip-fire only** there is no zoom either.
+
 ### The Weapon Studio
 
 ![The Weapon Studio](docs/manual/images/weapon-studio.jpg)
@@ -762,7 +770,8 @@ In-game controls (standard layout; the **alternative layout**, chosen in the pau
 - **E:** open doors, press switches, call lifts, read notes, use computers, pick up artifacts.
 - **R:** reload. **1 to 9 and 0:** weapons (press a number again for the next weapon on that number: 2 is the pistol and magnum, 9 the bows, 0 the crossbows). **T:** next weapon. **J:** journal. **Esc:** pause.
 - **F:** the flashlight, on and off (when the game has one).
-- **Right mouse button** or **Q:** aim down the sights (on at first; the creator can turn it off).
+- **Right mouse button** or **Q:** aim down the sights (on at first; the creator can turn it off). With a weapon in each hand it zooms the view instead.
+- **X** (hold): the weapon wheel. **B:** dual-wield (take two of a weapon just picked up, or switch the weapon in hand between one and two). See [Two weapons at once and the weapon wheel](#two-weapons-at-once-and-the-weapon-wheel).
 - **Arrow keys:** walk forward and back, turn left and right.
 - **Tab** (or **M**): the map. It shows the places you have seen, doors, lifts, teleporters and the exit.
 - **F5:** quick save. **F9:** load it again (also from the pause menu, and after dying). The save is for the map you are on. After dying, **Load your save** is the first button (and Enter) when there is a save; the buttons sit below the middle of the screen and take clicks only after a moment, so a late shot does not restart the map.
@@ -1020,7 +1029,7 @@ In exported games the progress is saved: the title screen offers **Continue** fr
 
 ## 15. Phone controls
 
-Exported games can be played on phones and tablets with on-screen controls: a stick to move, the right side to look, and buttons to shoot, jump, use, reload, change weapon and pause. The map button sits beside the pause button, wherever you put it.
+Exported games can be played on phones and tablets with on-screen controls: a stick to move, the right side to look, and buttons to shoot, jump, use, reload, change weapon and pause (tap the weapon button for the next weapon; hold it for the weapon wheel and slide the finger to a weapon). The map button sits beside the pause button, wherever you put it.
 
 **Game settings → Phone controls** decides:
 

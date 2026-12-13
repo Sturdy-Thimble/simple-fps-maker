@@ -3948,6 +3948,11 @@ function checkSettings(patch: Record<string, unknown>, base: GameSettings): void
           if (sub !== null && !isWeapon(sub)) bad(`setGameSettings: player.startWeapon must be a weapon id (sfm.weapons()) or null (automatic), not ${shown(sub)}.`);
           continue;
         }
+        // ARSENAL: aiming with two weapons (absent until set): the camera zoom (1 to 3) and its seconds; null: as it comes.
+        if (path === 'aim' && (k === 'dualZoom' || k === 'dualSpeed')) {
+          if (sub !== null && (typeof sub !== 'number' || !Number.isFinite(sub))) bad(`setGameSettings: aim.${k} must be a number or null (as it comes), not ${shown(sub)}.`);
+          continue;
+        }
         // GM: the close-up weapon Quick Melee swings (absent until one is chosen); null: automatic again.
         if (path === 'player' && k === 'meleeWeapon') {
           if (sub !== null && (!isWeapon(sub) || !isMelee(sub as WeaponId)))

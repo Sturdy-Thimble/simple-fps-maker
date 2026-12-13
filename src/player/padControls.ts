@@ -22,7 +22,8 @@ export const PAD_GAME_CONTROLS: readonly PadControl[] = [
   { button: 'A [Cross]', does: 'Jump (in deep water: swim up)' },
   { button: 'X [Square]', does: 'Use: doors, switches, people, revive a team-mate' },
   { button: 'B [Circle] or D-pad down', does: 'Reload' },
-  { button: 'Y [Triangle], RB [R1] or D-pad right', does: 'Next weapon' },
+  { button: 'Y [Triangle] or D-pad right', does: 'Next weapon' },
+  { button: 'RB [R1]', does: 'Hold: weapon wheel (the right stick picks). Tap: next weapon' },
   { button: 'LB [L1] or D-pad left', does: 'Previous weapon' },
   { button: 'D-pad up', does: 'Flashlight' },
   { button: 'Right stick click [R3]', does: 'Quick melee (in deep water: swim down)' },
@@ -41,12 +42,13 @@ const ACTION_DOES: Readonly<Record<PadAction, string>> = {
   prev: 'Previous weapon',
   light: 'Flashlight',
   melee: 'Quick melee',
+  wheel: 'Hold: weapon wheel (the right stick picks). Tap: next weapon',
 };
 
 /** The playing list with the player's own buttons (Options → More controller settings); the standard buttons give PAD_GAME_CONTROLS. */
 export function padGameControls(buttons: Record<PadAction, number>): readonly PadControl[] {
   if ((Object.keys(DEFAULT_BUTTONS) as PadAction[]).every((a) => buttons[a] === DEFAULT_BUTTONS[a])) return PAD_GAME_CONTROLS;
-  const order: PadAction[] = ['fire', 'aim', 'jump', 'use', 'reload', 'next', 'prev', 'light', 'melee'];
+  const order: PadAction[] = ['fire', 'aim', 'jump', 'use', 'reload', 'next', 'prev', 'light', 'melee', 'wheel'];
   return [
     PAD_GAME_CONTROLS[0],
     PAD_GAME_CONTROLS[1],

@@ -11,6 +11,7 @@
  *   B [Circle] reload                   Y [Triangle] / RB [R1] next weapon
  *   LB [L1] previous weapon             D-pad up flashlight, left/right weapons, down reload
  *   R3 (click the right stick) quick melee (GM, owner 2026-12-12)
+ *   RB [R1] held: the weapon wheel (ARSENAL, owner 2026-12-12; a tap is still next weapon, as before)
  *   Start [Options] pause               Back/View [Share] map or scores
  *   In deep water: hold A to swim up, click the right stick (R3) and hold to swim down.
  *   On screens that wait for a key (story screens, documents, dialogues, cutscenes): A is Enter, B is Esc, the D-pad
@@ -21,7 +22,7 @@
  */
 
 /** What a button can be set to do (the rest stay as they are: sticks, Start, Back, L3 run, R3 swim down). */
-export type PadAction = 'fire' | 'aim' | 'jump' | 'use' | 'reload' | 'next' | 'prev' | 'light' | 'melee';
+export type PadAction = 'fire' | 'aim' | 'jump' | 'use' | 'reload' | 'next' | 'prev' | 'light' | 'melee' | 'wheel';
 export const PAD_ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'fire', name: 'Fire' },
   { id: 'aim', name: 'Aim down the sights' },
@@ -32,6 +33,7 @@ export const PAD_ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'prev', name: 'Previous weapon' },
   { id: 'light', name: 'Flashlight' },
   { id: 'melee', name: 'Quick melee' },
+  { id: 'wheel', name: 'Weapon wheel (hold; a tap: next weapon)' },
 ];
 /** How the right stick's tilt becomes turning speed. */
 export type PadCurve = 'linear' | 'standard' | 'precise';
@@ -68,7 +70,19 @@ export interface PadSettings {
 }
 
 // GM: Quick melee on R3, the one button no action had (in deep water it also swims down, as before; the game swings only out of it).
-export const DEFAULT_BUTTONS: Readonly<Record<PadAction, number>> = { fire: 7, aim: 6, jump: 0, use: 2, reload: 1, next: 3, prev: 4, light: 12, melee: 11 };
+// ARSENAL: the weapon wheel on RB, held; RB was a second next-weapon button and a tap of it still is (Y and D-pad right too).
+export const DEFAULT_BUTTONS: Readonly<Record<PadAction, number>> = {
+  fire: 7,
+  aim: 6,
+  jump: 0,
+  use: 2,
+  reload: 1,
+  next: 3,
+  prev: 4,
+  light: 12,
+  melee: 11,
+  wheel: 5,
+};
 /** Buttons that also do something unless set to do something else: RB and D-pad right next weapon, D-pad left previous, D-pad down reload. */
 export const PAD_EXTRAS: readonly (readonly [number, PadAction])[] = [
   [5, 'next'],
@@ -135,6 +149,18 @@ export function normalizeButtons(raw: unknown): Record<PadAction, number> {
   for (const a of PAD_ACTIONS) {
     const v = r[a.id];
     if (typeof v === 'number' && MAPPABLE_BUTTONS.includes(v)) out[a.id] = v;
+  }
+  // ARSENAL: an action the stored buttons do not name yet (one added since, such as the weapon wheel) never takes a button
+  // the player gave another action: it gets a button nobody uses (their own buttons stay exactly as they set them).
+  const named = PAD_ACTIONS.filter((a) => typeof r[a.id] === 'number' && MAPPABLE_BUTTONS.includes(r[a.id] as number)).map((a) => a.id);
+  if (named.length) {
+    const taken = new Set(named.map((a) => out[a]));
+    for (const a of PAD_ACTIONS)
+      if (!named.includes(a.id) && taken.has(out[a.id])) {
+        const free = [...MAPPABLE_BUTTONS].reverse().find((b) => !taken.has(b) && !Object.values(out).includes(b));
+        if (free !== undefined) out[a.id] = free;
+        taken.add(out[a.id]);
+      } else if (!named.includes(a.id)) taken.add(out[a.id]);
   }
   const used = Object.values(out);
   return new Set(used).size === used.length ? out : { ...DEFAULT_BUTTONS };
@@ -204,6 +230,11 @@ export interface PadTarget {
   reload(): void;
   /** GM: Quick Melee (a game without it leaves it out). */
   quickMelee?(): void;
+  /** ARSENAL: the weapon wheel: open it from the controller, let go of it, point with a stick (a game without it leaves them out). */
+  openWheel?(source: string): boolean;
+  closeWheel?(source: string): void;
+  wheelStick?(x: number, y: number): void;
+  readonly wheelOpen?: boolean;
   cycleWeapon(dir: 1 | -1): void;
   toggleFlashlight(): void;
   /** Aim down the sights from this input; the game keeps aiming while any input (keys, mouse, touch) still does. */
@@ -216,6 +247,9 @@ export interface PadTarget {
    */
   padLook?(dx: number, dy: number, dt: number, o: { ads: number; assist: { on: boolean | null; strength: number | null }; active: boolean }): void;
 }
+
+/** ARSENAL: seconds the weapon wheel button is held before the wheel opens (a shorter press is a tap: next weapon). */
+const WHEEL_HOLD = 0.22;
 
 /** Buttons by their number in the standard layout. */
 const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 } as const;
@@ -303,6 +337,9 @@ export class Gamepads {
   private firstRead: boolean;
   /** Which controls the controller is holding, so it lets go of them (and only them) when released. */
   private held = { move: false, fire: false, aim: false, run: false, rise: false, melee: false };
+  /** ARSENAL: seconds the weapon wheel button has been held, and whether that opened the wheel. */
+  private wheelHeld = 0;
+  private wheelOpened = false;
 
   constructor(
     private source: () => readonly (Gamepad | null)[] = () => (typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []),
@@ -394,7 +431,26 @@ export class Gamepads {
       const k = look.m > 0 ? (LOOK_SPEED * dt * Math.pow(look.m, power)) / look.m : 0;
       const lx = look.x * k * (s.look / 100) * this.lookScale * (s.invertX ? -1 : 1);
       const ly = look.y * k * (s.lookY / 100) * this.lookScale * (s.invertY ? -1 : 1);
-      if (g.padLook) g.padLook(lx, ly, dt, { ads: s.ads / 100, assist: { on: s.aimAssist, strength: s.assistStrength }, active: look.m > 0 || move.m > 0 });
+      // ARSENAL: the weapon wheel button: held, it opens the wheel and the right stick (or the left) points at a weapon;
+      // let go, the weapon pointed at comes out. A tap (let go before the wheel opens) is next weapon, as RB always was.
+      const wheelDown = !!g.openWheel && any('wheel');
+      if (wheelDown) {
+        this.wheelHeld += dt;
+        if (!this.wheelOpened && this.wheelHeld >= WHEEL_HOLD) this.wheelOpened = !!g.openWheel?.('pad');
+      } else if (this.wheelHeld > 0) {
+        if (this.wheelOpened) g.closeWheel?.('pad');
+        else g.cycleWeapon(1);
+        this.wheelHeld = 0;
+        this.wheelOpened = false;
+      }
+      if (this.wheelOpened && g.wheelOpen) {
+        const r =
+          Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) >= Math.hypot(p.axes[0] ?? 0, p.axes[1] ?? 0)
+            ? [p.axes[2] ?? 0, p.axes[3] ?? 0]
+            : [p.axes[0] ?? 0, p.axes[1] ?? 0];
+        g.wheelStick?.(r[0], r[1]);
+      } else if (g.padLook)
+        g.padLook(lx, ly, dt, { ads: s.ads / 100, assist: { on: s.aimAssist, strength: s.assistStrength }, active: look.m > 0 || move.m > 0 });
       else if (look.m > 0) g.addLook(lx, ly);
       if (pressed(map.jump)) g.jump();
       if (hit('use')) g.use();
@@ -427,8 +483,12 @@ export class Gamepads {
       if (this.held.run) c.run = false;
       if (this.held.rise) c.rise = 0;
       if (this.held.melee) c.meleeHeld = false;
+      // ARSENAL: the weapon wheel held from the controller is let go of (pausing closes it without a change).
+      if (this.wheelOpened) g.closeWheel?.('pad');
     }
     this.held = { move: false, fire: false, aim: false, run: false, rise: false, melee: false };
+    this.wheelHeld = 0;
+    this.wheelOpened = false;
   }
 
   /** A short rumble (when hurt), on controllers that can. */

@@ -16,6 +16,7 @@ import type { WeaponId } from '../project/types';
 import type { Game } from '../runtime/game';
 import { usePrefs } from './prefs';
 import { WEAPONS } from '../runtime/weapons';
+import { WHEEL_HOLD } from '../runtime/weaponWheel';
 
 /** The stick's reach in pixels at size 1. */
 const REACH = 52;
@@ -92,6 +93,20 @@ export function TouchControls({
   const fireHeld = useRef(false);
   const aimHeld = useRef(false);
   const reach = REACH * layout.size;
+  /** ARSENAL: the weapon button held: its finger, where it is, whether the wheel opened, the timer that opens it. */
+  const wheelPress = useRef<{ id: number; x: number; y: number; open: boolean; timer: number } | null>(null);
+  const [wheelUp, setWheelUp] = useState(false);
+  /** ARSENAL: the weapon button let go: the wheel takes out the weapon pointed at; a tap (before it opened) is the next weapon. */
+  const endWheelPress = (tap: boolean) => {
+    const p = wheelPress.current;
+    if (!p) return;
+    wheelPress.current = null;
+    window.clearTimeout(p.timer);
+    setWheelUp(false);
+    const g = game.current;
+    if (p.open) g?.closeWheel('touch');
+    else if (tap) g?.cycleWeapon(1);
+  };
 
   // Hidden mid-press (a cutscene or story screen that ends by itself, the pause menu, Android's Back button): the finger
   // is lifted while nothing listens, so let go of what it held. Otherwise the player walks or shoots on alone.
@@ -106,6 +121,13 @@ export function TouchControls({
       }
       if (g && fireHeld.current) g.controls.fire = false;
       if (aimHeld.current) g?.setAim('touch', false);
+      // ARSENAL: the weapon wheel held from here closes with no change.
+      const wp = wheelPress.current;
+      if (wp) {
+        window.clearTimeout(wp.timer);
+        if (wp.open) g?.cancelWheel();
+        wheelPress.current = null;
+      }
       held.clear();
       fireHeld.current = false;
       aimHeld.current = false;
@@ -229,7 +251,43 @@ export function TouchControls({
       {allowJump && btn('jump', 'Jump', (g) => g.jump())}
       {btn('use', 'Use: doors, switches and reading', (g) => g.use())}
       {btn('reload', 'Reload', (g) => g.reload())}
-      {btn('switch', 'Next weapon', (g) => g.cycleWeapon(1))}
+      {/* ARSENAL: a tap is the next weapon, as always; held, the weapon wheel opens and the finger points at a weapon. */}
+      <button
+        className={`touch-btn switch${wheelUp ? ' held' : ''}`}
+        style={place(layout, 'switch')}
+        aria-label="Next weapon (hold: weapon wheel)"
+        data-testid="touch-switch"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+          vibrate(layout, 8);
+          endWheelPress(false);
+          const timer = window.setTimeout(() => {
+            const p = wheelPress.current;
+            if (p && game.current?.openWheel('touch')) {
+              p.open = true;
+              setWheelUp(true);
+              vibrate(layout, 12);
+            }
+          }, WHEEL_HOLD * 1000);
+          wheelPress.current = { id: e.pointerId, x: e.clientX, y: e.clientY, open: false, timer };
+        }}
+        onPointerMove={(e) => {
+          const p = wheelPress.current;
+          if (!p || p.id !== e.pointerId) return;
+          if (p.open) game.current?.wheelPoint((e.clientX - p.x) * 1.6, (e.clientY - p.y) * 1.6);
+          p.x = e.clientX;
+          p.y = e.clientY;
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          endWheelPress(true);
+        }}
+        onPointerCancel={() => endWheelPress(false)}
+        onLostPointerCapture={() => endWheelPress(false)}
+      >
+        {ICON.switch(BASE.switch * layout.size)}
+      </button>
       {melee && (
         // COMBAT: Quick Melee held keeps swinging the close-up weapon at its pace; let go, it stops after the swing under way.
         <button

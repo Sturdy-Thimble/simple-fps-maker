@@ -41,6 +41,8 @@ export type GameAction =
   | 'melee'
   | 'flashlight'
   | 'nextWeapon'
+  | 'wheel'
+  | 'dual'
   | 'map'
   | 'journal'
   | 'inventory';
@@ -64,6 +66,8 @@ export const GAME_ACTIONS: readonly { id: GameAction; name: string }[] = [
   { id: 'melee', name: 'Quick melee' },
   { id: 'flashlight', name: 'Flashlight' },
   { id: 'nextWeapon', name: 'Next weapon' },
+  { id: 'wheel', name: 'Weapon wheel (hold)' },
+  { id: 'dual', name: 'Dual-wield on/off' },
   { id: 'map', name: 'Map' },
   { id: 'journal', name: 'Journal' },
   { id: 'inventory', name: 'Inventory' },
@@ -94,6 +98,9 @@ export function schemeKeys(scheme: ControlScheme): KeyBindings {
     melee: ['KeyG'],
     flashlight: ['KeyF'],
     nextWeapon: ['KeyT'],
+    // ARSENAL (owner 2026-12-12): the weapon wheel (held) and dual-wielding, on keys no other action uses in either layout.
+    wheel: ['KeyX'],
+    dual: ['KeyB'],
     map: ['Tab', 'KeyM'],
     journal: ['KeyJ'],
     inventory: ['KeyI'],
@@ -257,7 +264,17 @@ export interface PlayerPrefs {
   /** The player's crosshair ('game': as the game sets it) and its colour (null: the game's). */
   crosshair: 'game' | CrosshairStyle;
   crosshairColor: string | null;
+  /** ARSENAL: while the weapon wheel is open the game goes on (default), slows down or stops (playing alone only). */
+  wheelTime: WheelTime;
 }
+
+/** ARSENAL: what the game does while the weapon wheel is open. */
+export type WheelTime = 'normal' | 'slow' | 'pause';
+export const WHEEL_TIMES: readonly { id: WheelTime; name: string }[] = [
+  { id: 'normal', name: 'Keep playing' },
+  { id: 'slow', name: 'Slow motion' },
+  { id: 'pause', name: 'Pause' },
+];
 
 /** The player's audio quality choice: the game's, or their own (a slower computer: 'low'). */
 export type AudioQualityPref = 'auto' | 'low' | 'medium' | 'high';
@@ -371,6 +388,7 @@ function read(): PlayerPrefs {
     toggleRun: acc.toggleRun === true,
     crosshair: acc.crosshair === 'game' || CROSSHAIRS.some((c) => c.id === acc.crosshair) ? (acc.crosshair as PlayerPrefs['crosshair']) : 'game',
     crosshairColor: typeof acc.crosshairColor === 'string' && /^#[0-9a-f]{6}$/i.test(acc.crosshairColor) ? acc.crosshairColor : null,
+    wheelTime: WHEEL_TIMES.some((w) => w.id === acc.wheelTime) ? (acc.wheelTime as WheelTime) : 'normal',
     preset: p === 'dos' || p === 'enhanced' || p === 'hires' ? p : 'enhanced',
     scheme: get(LS.scheme) === 'alternative' ? 'alternative' : 'standard',
     music: get(LS.music) !== 'off',
@@ -408,6 +426,7 @@ const ACCESS_KEYS = [
   'toggleRun',
   'crosshair',
   'crosshairColor',
+  'wheelTime',
 ] as const satisfies readonly (keyof PlayerPrefs)[];
 
 let current = read();

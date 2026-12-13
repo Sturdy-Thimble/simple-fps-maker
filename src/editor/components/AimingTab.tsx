@@ -5,7 +5,17 @@
  * scope) and how close it brings things. Every ranged weapon aims as it comes.
  */
 import { RotateCcw } from 'lucide-react';
-import { AIM_LIMITS, AIM_STYLES, DEFAULT_AIM, defaultWeaponAim, type AimMode, type AimSettings, type AimStyle, type WeaponAim } from '../../project/aiming';
+import {
+  AIM_LIMITS,
+  AIM_STYLES,
+  DEFAULT_AIM,
+  DUAL_AIM,
+  defaultWeaponAim,
+  type AimMode,
+  type AimSettings,
+  type AimStyle,
+  type WeaponAim,
+} from '../../project/aiming';
 import { WEAPON_IDS } from '../../project/rules';
 import { weaponThing } from '../../project/things';
 import type { GameSettings, WeaponId } from '../../project/types';
@@ -14,6 +24,12 @@ import { Segmented, Toggle } from './controls';
 import { NumBox } from './GameSettingsDialog';
 import { SpriteThumb } from './SpriteThumb';
 import { ControllerAssistSection } from './ControllerAssistSection';
+
+/** ARSENAL: an aiming setting for two weapons, kept only when it differs from how it comes (older games stay as they were). */
+function withDual(a: AimSettings, key: 'dualZoom' | 'dualSpeed', v: number, d: number): AimSettings {
+  const { [key]: _old, ...rest } = a;
+  return Math.abs(v - d) < 1e-9 ? rest : { ...rest, [key]: v };
+}
 
 const MODES: { value: AimMode; label: string }[] = [
   { value: 'off', label: 'Hip-fire only' },
@@ -84,6 +100,35 @@ export function AimingTab({ settings }: { settings: GameSettings }) {
             testId="gs-aim-breath"
             onChange={(v) => update(`Steady breath: ${v ? 'on' : 'off'}`, (a) => ({ ...a, breath: v }))}
           />
+          {/* ARSENAL: a weapon in each hand never aims down the sights: aiming zooms the view (kept only when changed). */}
+          <h4 className="gs-sub">Two weapons (dual-wielding)</h4>
+          <p className="muted">Holding a weapon in each hand, aiming zooms the view instead of raising the sights. Both weapons stay where they are.</p>
+          <div className="gs-grid" data-testid="gs-aim-dual">
+            <label className="gs-field" data-tip="How many times closer the view comes while aiming with two weapons. 1: no zoom.">
+              <span>Zoom with two weapons</span>
+              <NumBox
+                value={aim.dualZoom ?? DUAL_AIM.zoom}
+                min={AIM_LIMITS.dualZoom[0]}
+                max={AIM_LIMITS.dualZoom[1]}
+                step={0.05}
+                suffix="×"
+                testId="gs-aim-dualZoom"
+                onChange={(v) => update('Change the zoom with two weapons', (a) => withDual(a, 'dualZoom', v, DUAL_AIM.zoom))}
+              />
+            </label>
+            <label className="gs-field" data-tip="Seconds the view takes to zoom in, and back out when aiming stops.">
+              <span>Zoom time</span>
+              <NumBox
+                value={aim.dualSpeed ?? DUAL_AIM.speed}
+                min={AIM_LIMITS.speed[0]}
+                max={AIM_LIMITS.speed[1]}
+                step={0.01}
+                suffix="s"
+                testId="gs-aim-dualSpeed"
+                onChange={(v) => update('Change the zoom time with two weapons', (a) => withDual(a, 'dualSpeed', v, DUAL_AIM.speed))}
+              />
+            </label>
+          </div>
           <h4 className="gs-sub">Weapons</h4>
           <div className="gs-row-buttons">
             <button className="mini-btn" data-testid="gs-aim-all" onClick={() => setAll(true)}>

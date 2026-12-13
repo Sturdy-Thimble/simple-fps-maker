@@ -76,9 +76,11 @@ import {
   type ControlScheme,
   type GameAction,
   type KeyBindings,
+  type PlayerPrefs,
 } from './prefs';
 import { SequencePlayer } from './SequencePlayer';
 import { TouchControls, TouchLayoutEditor, vibrate } from './TouchControls';
+import { DualOffer, WeaponWheel } from './WeaponWheel';
 import { blurControl, isPadKey, pressesFocused, sendPadKey } from './focusKeys';
 
 /** The weapon slots, keys 1 to 9 and 0. */
@@ -976,6 +978,8 @@ export function Session(props: SessionProps) {
       gameRef.current.calmOn = prefsNow.calm;
       gameRef.current.noGoreOn = prefsNow.noGore;
       gameRef.current.paintballOn = prefsNow.paintball;
+      // ARSENAL: what the game does while the weapon wheel is open (alone only: the game itself checks).
+      gameRef.current.wheelTime = prefsNow.wheelTime;
       // Environmental audio: the player's reverb, 3D sound, quality and ambience (Options → Sound).
       gameRef.current.setAudioPrefs(audioPrefsOf(prefsNow));
     }
@@ -993,6 +997,7 @@ export function Session(props: SessionProps) {
     prefsNow.calm,
     prefsNow.noGore,
     prefsNow.paintball,
+    prefsNow.wheelTime,
     status,
   ]);
 
@@ -1128,6 +1133,13 @@ export function Session(props: SessionProps) {
         case 'nextWeapon':
           g.cycleWeapon(1);
           return;
+        // ARSENAL: the weapon wheel while the key is held; the Dual-wield key.
+        case 'wheel':
+          g.openWheel('keys');
+          return;
+        case 'dual':
+          g.toggleDual();
+          return;
         case 'map':
           // Not while a story screen or a conversation that stops the game waits for the player.
           if (!heldRef.current) setMapOpen((o) => !o);
@@ -1166,11 +1178,15 @@ export function Session(props: SessionProps) {
         aimKey = false;
         aim();
       }
+      // ARSENAL: letting go of the wheel key takes out the weapon pointed at.
+      if (actionOfKey(keys(), e.code) === 'wheel') gameRef.current?.closeWheel('keys');
       held.delete(e.code);
       apply();
     };
     const blur = () => {
       held.clear();
+      // ARSENAL: the window left with the weapon wheel open: it closes with no change.
+      gameRef.current?.cancelWheel();
       mouse.fire = false;
       mouse.aim = false;
       aimKey = false;
@@ -1570,6 +1586,13 @@ export function Session(props: SessionProps) {
                 <span className="dim">—</span>
               ) : (
                 <>
+                  {/* ARSENAL: two guns: the left gun's rounds, then the right's. */}
+                  {hud.dual && hud.dual.left !== null && (
+                    <span className="dual-left" data-testid="play-ammo-left">
+                      <HudNumber value={hud.dual.left} pixel={pixel} className={hud.dual.left === 0 ? 'empty' : ''} />
+                      <span className="dim"> | </span>
+                    </span>
+                  )}
                   <HudNumber value={hud.ammo} pixel={pixel} className={hud.ammo === 0 ? 'empty' : ''} />
                   {/* GM Reloading off ("Classic"): the one count, no spare. */}
                   {hud.reserve !== null && (
@@ -1587,6 +1610,17 @@ export function Session(props: SessionProps) {
             <div className="play-prompt" data-testid="play-prompt">
               {touch ? <Hand size={14} /> : <kbd>{pad ? BUTTON_SHORT[pads.current!.settings.buttons.use] : 'E'}</kbd>} {hud.prompt}
             </div>
+          )}
+          {/* ARSENAL: the weapon wheel while its button is held, and the choice offered for a second copy. */}
+          {hud.wheel && !paused && !hud.dead && !done && <WeaponWheel view={hud.wheel} onPick={(id) => gameRef.current?.wheelSelect(id)} />}
+          {hud.dualOffer && !hud.wheel && !paused && !held && !hud.dead && !done && (
+            <DualOffer
+              name={hud.dualOffer.name}
+              keyName={touch || pad ? null : keyList(prefsNow, 'dual')}
+              later={dualLater(prefsNow, touch, pad ? pads.current : null)}
+              onDual={() => gameRef.current?.toggleDual()}
+              onSeparate={() => gameRef.current?.declineDual()}
+            />
           )}
           {!paused && !done && <Warnings health={lowHealth} ammo={lowAmmo} />}
           {message && !hud.dead && !done && (
@@ -2081,6 +2115,21 @@ function AimMarks({ aim }: { aim: NonNullable<Hud['aim']> }) {
   }
   if (aim.style === 'iron' || aim.style === 'zoom') return null;
   return <div className={`play-sight ${aim.style}`} style={{ opacity: Math.max(0, (aim.t - 0.4) / 0.6) }} data-testid="play-sight" aria-hidden />;
+}
+
+/** ARSENAL: the keys an action is on, by name ("B", "X / Num 5"), or null when it has none. */
+function keyList(p: PlayerPrefs, a: GameAction): string | null {
+  const k = bindingsOf(p)[a];
+  return k.length ? k.map(keyName).join(' / ') : null;
+}
+
+/** ARSENAL: how to change the dual-wield choice later, with the player's own keys or buttons. */
+function dualLater(p: PlayerPrefs, touch: boolean, pad: Gamepads | null): string {
+  if (touch) return 'Change it later: hold the weapon button for the weapon wheel.';
+  if (pad) return `Change it later: hold ${BUTTON_SHORT[pad.settings.buttons.wheel] ?? 'the wheel button'} for the weapon wheel.`;
+  const dual = keyList(p, 'dual');
+  const wheel = keyList(p, 'wheel');
+  return `Carry on to keep them separate. Change it later${dual ? `: ${dual}` : ''}${wheel ? `${dual ? ',' : ':'} or the weapon wheel (hold ${wheel})` : ''}.`;
 }
 
 function ControlsHint({
