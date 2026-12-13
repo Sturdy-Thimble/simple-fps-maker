@@ -58,7 +58,7 @@ export function normalizeSettings(raw: unknown): CampaignSettings {
     exploration: unit(r.exploration, d.exploration),
     documents: unit(r.documents, d.documents),
     horror: unit(r.horror, d.horror),
-    mapSize: pickOf(r.mapSize, ['small', 'medium', 'large'] as const, d.mapSize),
+    mapSize: pickOf(r.mapSize, ['small', 'medium', 'large', 'huge'] as const, d.mapSize),
     difficulty: pickOf(r.difficulty, ['easy', 'medium', 'hard', 'insane'] as const, d.difficulty),
     ...(r.checkpoints === 'off' || r.checkpoints === 'few' || r.checkpoints === 'many' ? { checkpoints: r.checkpoints } : {}),
     // DENS: the enemy density (only when not normal).
@@ -69,6 +69,8 @@ export function normalizeSettings(raw: unknown): CampaignSettings {
     ...(r.narrator === 'female' || r.narrator === 'male' || r.narrator === 'auto' ? { narrator: r.narrator } : {}),
     // GAMEPLAY: a gameplay-only campaign (only when it is one, so older plans read back unchanged).
     ...(r.gameplayOnly === true ? { gameplayOnly: true } : {}),
+    // ENV: varied environments, or classic asked outright (absent: classic, so older plans read back unchanged).
+    ...(r.environments === 'varied' || r.environments === 'classic' ? { environments: r.environments } : {}),
     // DESC: the description's brief (only when there is one, so older plans read back unchanged).
     ...(() => {
       const brief = normalizeBrief(r.brief);

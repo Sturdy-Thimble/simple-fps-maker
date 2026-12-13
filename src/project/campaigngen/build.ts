@@ -18,6 +18,7 @@ import { idPart } from '../generator/briefing';
 import { creatureIdsIn, themeById, themeKit } from '../generator/catalog';
 import { eraOfTech, type ArmsEra } from '../generator/eraArms';
 import { DEFAULT_CONTEXT, generateMap, nextCode, type GenContext, type GenOptions, type GenResult } from '../generator';
+import { missionEnvironment } from './environments';
 import { addGenerated } from '../generator/project';
 import { placeKindById } from '../generator/places';
 import { checkPlayable } from '../playable';
@@ -40,7 +41,8 @@ const LADDER: Difficulty[] = ['easy', 'medium', 'hard', 'insane'];
  */
 export function campaignKey(b: Bible): string {
   // (The narrator is left out: it changes how the story is read, not the campaign; without one this is as before.)
-  return `k${hashString(JSON.stringify({ ...b.settings, narrator: undefined })).toString(36)}`;
+  // (ENV: Classic environments are the same campaign as none chosen.)
+  return `k${hashString(JSON.stringify({ ...b.settings, narrator: undefined, environments: b.settings.environments === 'varied' ? 'varied' : undefined })).toString(36)}`;
 }
 
 /**
@@ -61,7 +63,8 @@ export function narratorOf(b: Bible): string | null {
  * compared with itself (and comes out the same), while other campaigns in the project still steer it.
  */
 export function planIdFor(settings: Partial<CampaignSettings>): string {
-  return `cgp_k${hashString(JSON.stringify({ ...normalizeSettings(settings), narrator: undefined })).toString(36)}`;
+  const n = normalizeSettings(settings);
+  return `cgp_k${hashString(JSON.stringify({ ...n, narrator: undefined, environments: n.environments === 'varied' ? 'varied' : undefined })).toString(36)}`;
 }
 
 const missionKey = (b: Bible, index: number) => `${campaignKey(b)}_${b.outline[index].id}`;
@@ -208,6 +211,11 @@ export function missionOptions(b: Bible, index: number, brief: MissionBrief): Pa
     // GAMEPLAY: a gameplay-only campaign of three or more maps always does (owner, 2026-12-11: "middle maps introduce
     // ... additional weapons"): the arsenal grows map by map.
     ...((b.settings.brief?.weapons?.progression && n > 1) || (b.settings.gameplayOnly && n > 2) ? { armsTierCap: Math.min(5, 2 + Math.round(step * 3)) } : {}),
+    // ENV (owner, 2026-12-13): varied environments: buildings with floors, towns and cities, levels underground,
+    // liquids and pits by the place, growing over the campaign (environments.ts). Absent or 'classic': as before.
+    ...(b.settings.environments === 'varied'
+      ? missionEnvironment({ kind: p.kind, theme }, step, n > 1 && index === n - 1, m.boss, gameplayCode(b, index), b.settings.mapSize, b.settings.brief?.text)
+      : {}),
   };
 }
 

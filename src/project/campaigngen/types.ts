@@ -91,7 +91,7 @@ export interface CampaignSettings {
   /** Horror intensity (horror and zombie campaigns). */
   horror: number;
   /** Map size for every mission. */
-  mapSize: 'small' | 'medium' | 'large';
+  mapSize: 'small' | 'medium' | 'large' | 'huge';
   difficulty: 'easy' | 'medium' | 'hard' | 'insane';
   /** CKGEN: checkpoints on every mission's map (absent: normal; only written when not normal, so older plans read back unchanged). */
   checkpoints?: 'off' | 'few' | 'many';
@@ -119,6 +119,12 @@ export interface CampaignSettings {
    * The Generate campaign window and the game pack always set it.
    */
   gameplayOnly?: boolean;
+  /**
+   * ENV (owner, 2026-12-13): 'varied': each mission's map is built as its place calls for (buildings whose floors grow
+   * over the campaign, towns and cities, levels underground, liquids and pits; the last map a size bigger:
+   * environments.ts). 'classic' or absent: every map exactly as before.
+   */
+  environments?: 'varied' | 'classic';
 }
 
 // ---------------------------------------------------------------- time

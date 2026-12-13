@@ -47,6 +47,8 @@ const withoutBrief = (x: CampaignSettings): CampaignSettings => {
   const { brief: _b, ...rest } = x;
   return rest;
 };
+/** ENV: varied environments for a new campaign unless Classic was chosen (saved settings from before have neither). */
+const withVaried = (x: CampaignSettings): CampaignSettings => (x.environments ? x : { ...x, environments: 'varied' });
 function loadSettings(): CampaignSettings {
   try {
     return normalizeSettings(JSON.parse(localStorage.getItem(LS) ?? '{}'));
@@ -71,7 +73,8 @@ const pct = (v: number) => Math.round(v * 100);
 export function CampaignGenDialog({ record }: { record?: string }) {
   const project = useEditor((s) => s.project);
   const saved = record ? project?.campaignPlans?.find((r) => r.id === record) : undefined;
-  const [s, setS] = useState<CampaignSettings>(() => (saved ? saved.bible.settings : loadSettings()));
+  // ENV (owner, 2026-12-13): a new campaign has varied environments unless Classic was chosen; a saved plan keeps its own.
+  const [s, setS] = useState<CampaignSettings>(() => (saved ? saved.bible.settings : withVaried(loadSettings())));
   // CKGEN (Blocks 5-6): the checkpoint behavior; Normal for every new campaign (never remembered from the last one).
   const [respawn, setRespawn] = useState<RespawnChoice>(() => (saved ? respawnOf(project) : 'normal'));
   const [bible, setBible] = useState<Bible | null>(() => (saved ? saved.bible : null));
@@ -588,8 +591,28 @@ function Choices({
             { value: 'small', label: 'Small' },
             { value: 'medium', label: 'Medium' },
             { value: 'large', label: 'Large' },
+            { value: 'huge', label: 'Huge' },
           ]}
           testId="cg-size"
+        />
+      </Field>
+      {/* ENV (owner, 2026-12-13): each mission built as its place calls for, growing over the campaign. */}
+      <Field
+        label="Environments"
+        hint={
+          s.environments === 'varied'
+            ? 'Varied: buildings whose floors grow over the campaign, towns and cities, levels underground, water, lava and pits where the places call for them, and a bigger final map.'
+            : 'Classic: every map made as before.'
+        }
+      >
+        <Segmented
+          value={s.environments === 'varied' ? 'varied' : 'classic'}
+          onChange={(v) => set({ environments: v })}
+          options={[
+            { value: 'varied', label: 'Varied', tip: 'Different kinds of place from map to map, bigger and more layered as the campaign goes on.' },
+            { value: 'classic', label: 'Classic', tip: 'Every map made as before.' },
+          ]}
+          testId="cg-environments"
         />
       </Field>
       <Field label="Difficulty">
