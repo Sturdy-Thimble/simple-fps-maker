@@ -295,6 +295,24 @@ export function checkState(s: Record<string, unknown>, notes: string[]): string 
     if (!okType) s[k] = want;
   }
   if (!(s.seen as unknown[]).every((x) => x instanceof Uint8Array)) s.seen = [];
+  // EX: explosive charges laid on a floor or stuck to a wall (optional; older saves: none). Only whole ones are kept.
+  if (s.charges !== undefined) {
+    const kept = Array.isArray(s.charges)
+      ? s.charges.filter(
+          (c) =>
+            isObj(c) &&
+            typeof c.w === 'string' &&
+            num(c.x) &&
+            num(c.y) &&
+            num(c.z) &&
+            num(c.owner) &&
+            typeof c.rest === 'boolean' &&
+            ['arm', 'fuse', 'boost'].every((k) => c[k] === undefined || num(c[k])),
+        )
+      : [];
+    if (!Array.isArray(s.charges) || kept.length !== s.charges.length) notes.push('Some explosive charges in the save could not be read and were left out.');
+    s.charges = kept;
+  }
   return null;
 }
 

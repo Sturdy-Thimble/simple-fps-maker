@@ -160,7 +160,7 @@ describe('the save format', () => {
     const g = newGame(build());
     walk(g, 8.5, 5.5);
     const state = g.snapshot()!;
-    const s = save({ ...state, dualWield: { left: 'pistol', right: 'pistol' }, charges: [{ x: 1, y: 2 }] } as QuickSave);
+    const s = save({ ...state, dualWield: { left: 'pistol', right: 'pistol' }, futureThing: [{ x: 1, y: 2 }] } as unknown as QuickSave);
     const text = encodeSave({ ...s, extra: 'kept' } as GameSave);
     const raw = JSON.parse(text);
     expect(raw.format).toBe(SAVE_FORMAT);
@@ -173,7 +173,7 @@ describe('the save format', () => {
     expect(c.save.state.seen[0]).toBeInstanceOf(Uint8Array);
     expect([...c.save.state.seen[0]]).toEqual([...state.seen[0]]);
     expect((c.save.state as unknown as { dualWield: unknown }).dualWield).toEqual({ left: 'pistol', right: 'pistol' });
-    expect((c.save.state as unknown as { charges: unknown }).charges).toEqual([{ x: 1, y: 2 }]);
+    expect((c.save.state as unknown as { futureThing: unknown }).futureThing).toEqual([{ x: 1, y: 2 }]);
     expect((c.save as unknown as { extra: string }).extra).toBe('kept');
     expect(c.save.run.journal).toEqual(['doc1']);
     expect(c.save.label.map).toBe('Hall');
@@ -261,6 +261,26 @@ describe('the save format', () => {
     const fresh = newGame(level);
     expect(fresh.restore(c.save.state)).toBe(true);
     expect(fresh.state().owned).toContain('shotgun');
+  });
+
+  it('keeps explosive charges laid or stuck to a wall (EX `charges`), drops damaged ones with a note; an older save has none', () => {
+    const level = build();
+    const g = newGame(level);
+    const state = g.snapshot()!;
+    const charges = [
+      { w: 'proximity_mine', x: 6.5, y: 5.5, z: 0, owner: 0, rest: true, arm: 0 },
+      { w: 'demolition_charge', x: 9.5, y: 1.02, z: 4, owner: 0, rest: false, fuse: 2.5, boost: 2 },
+    ];
+    const c = decodeSave(encodeSave(save({ ...state, charges } as QuickSave)), 'prj_a');
+    expect(c.ok && c.save.state.charges).toEqual(charges);
+    const bad = decodeSave(encodeSave(save({ ...state, charges: [...charges, { w: 'proximity_mine', x: 'here' }, 7] } as unknown as QuickSave)), 'prj_a');
+    expect(bad.ok && bad.save.state.charges).toEqual(charges);
+    expect(bad.ok && bad.notes.join(' ')).toMatch(/charges/);
+    const notList = decodeSave(encodeSave(save({ ...state, charges: { oops: 1 } } as unknown as QuickSave)), 'prj_a');
+    expect(notList.ok && notList.save.state.charges).toEqual([]);
+    expect(notList.ok && newGame(level).restore(notList.save.state)).toBe(true);
+    const old = decodeSave(encodeSave(save(state)), 'prj_a');
+    expect(old.ok && old.save.state.charges).toBeUndefined();
   });
 
   it('a save of another map is not put into this one', () => {
