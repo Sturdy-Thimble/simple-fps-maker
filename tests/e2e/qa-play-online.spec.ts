@@ -186,8 +186,8 @@ test('online horde: the host chooses "Ammo and health" refill for this match; be
   const s = (await info(page))!.status!;
   expect(s.phase).toBe('break');
   expect(s.wave).toBe(1);
-  // The refill reached the guest.
-  await expect.poll(async () => (await state(guest)).health, { timeout: 10_000 }).toBe(100);
+  // The refill reached the guest: full health, 133 since the owner's health cap (SV-1; INT-4).
+  await expect.poll(async () => (await state(guest)).health, { timeout: 10_000 }).toBe(133);
   expect((await state(guest)).reserve.bullets).toBeGreaterThan(0);
   expect(errors).toEqual([]);
   expect(guestErrors).toEqual([]);

@@ -726,13 +726,15 @@ test('a health station keeps what it gave away across a quick save and load', as
     sfm.placeThing(11, 9, 'exit');
   });
   await play(page);
+  // (From 73 to full, 133 since the owner's health cap (SV-1): the station gives 60 and keeps 40, as from 40 to the old
+  // full of 100; INT-4.)
   await page.evaluate(() => {
-    window.sfm.play.setCondition(40);
+    window.sfm.play.setCondition(73);
     window.sfm.play.teleport(3.5, 6.5);
     window.sfm.play.face(180);
   });
   const healed = await page.evaluate(() => window.sfm.play.use(0.1));
-  expect(healed.health).toBe(100);
+  expect(healed.health).toBe(133);
   expect(healed.stations[0].charge).toBe(40);
   expect(await page.evaluate(() => window.sfm.play.quickSave())).toBe(true);
   const loaded = (await page.evaluate(() => window.sfm.play.quickLoad()))!;

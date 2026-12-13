@@ -222,10 +222,10 @@ test('horde: 2 waves are won after wave 2, and the refill (ammo and health) come
   expect(run.status.phase).toBe('over');
   expect(run.status.result).toBe('All 2 waves beaten!');
   expect(run.status.wave).toBe(2);
-  // Between waves 1 and 2: full health and ammo back.
+  // Between waves 1 and 2: full health (133 since the owner's health cap, SV-1; INT-4) and ammo back.
   const brk = run.seen.find((x) => x.wave === 1)!;
   expect(brk).toBeTruthy();
-  expect(brk.health).toBe(100);
+  expect(brk.health).toBe(133);
   expect(brk.reserve).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });

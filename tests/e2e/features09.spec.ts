@@ -473,14 +473,15 @@ test('the flashlight: F turns it on; its battery runs down, a battery and a rech
   s = await page.evaluate(() => window.sfm.play.simulate({}, 1));
   expect(s.torch!.charging).toBe(false); // full: it stops by itself
   expect(s.torch!.battery).toBeGreaterThan(0.97);
-  // The health station heals from the 100 it holds.
+  // The health station heals from the 100 it holds. (From 73 to full, 133 since the owner's health cap (SV-1): it gives
+  // 60 and keeps 40, as it did from 40 to the old full of 100; INT-4.)
   s = await page.evaluate(() => {
-    window.sfm.play.setCondition(40);
+    window.sfm.play.setCondition(73);
     window.sfm.play.teleport(9.5, 5.7);
     window.sfm.play.face(270);
     return window.sfm.play.use(0.05);
   });
-  expect(s.health).toBe(100);
+  expect(s.health).toBe(133);
   expect(s.stations.find((x) => x.kind === 'medic')!.charge).toBe(40);
   // A flat battery turns the light off.
   s = await page.evaluate(() => window.sfm.play.simulate({}, 11));
