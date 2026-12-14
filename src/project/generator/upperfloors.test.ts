@@ -102,6 +102,18 @@ describe('upper floors: whole floors (upperFloors full)', () => {
     }
   }, 300_000);
 
+  // Regression (found by the overhaul's map validation, 2026-12-13): a Massive five-floor building used every variation
+  // (48 to 104 s) and left out the basement asked for: its floors filled a things budget with no room past Massive, and
+  // rooms and corridors behind doors up there were left empty (the map check's "door onto an empty sealed room"), and a
+  // locked way up there could open onto a dead end. Now the first variation passes, with its basement.
+  it('a Massive five-floor building with a basement passes on the first variation, basement included', () => {
+    const r = make({ theme: 'urban', place: 'office_tower', structure: 'building', floors: 5, size: 'massive', complexity: 4, route: 'exploring', underground: 'basement', undergroundKind: 'lab', liquids: 'some', liquidKinds: ['toxic', 'water'], pits: 'some', upperFloors: 'full', code: 'VAL-02' });
+    expect(r.ok).toBe(true);
+    expect(r.attempt, 'the first variation').toBe(0);
+    expect(r.level.floors.filter((f) => f.elevation < 0).length, 'the basement').toBe(1);
+    expect(uppers(r.level).length).toBe(4);
+  }, 300_000);
+
   it('versus maps and Simple maps are not changed by it', () => {
     for (const o of [
       { mode: 'deathmatch', theme: 'urban', size: 'medium', code: 'UPF-T05' },

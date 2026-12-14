@@ -432,6 +432,35 @@ export function buildWings(i: StoreyInput, target: StoreyTarget): StoreyResult |
         lockWhy += ` ${X.id}:door ${fl.cells[d].door ? 'axis' : 'refused'}`;
         continue;
       }
+      // (The way must lead somewhere: from the door's far side, over this floor's level floor and never back through the
+      // door, the walk reaches the other room's inside; else it would be a locked door onto a dead end.)
+      const Y = X.id === g.a ? plan.areas[g.b] : plan.areas[g.a];
+      const far = across.find((n) => !inside(X, n));
+      if (far === undefined) {
+        lockWhy += ` ${X.id}:no far side`;
+        continue;
+      }
+      const seen = new Set<number>([d, far]);
+      const q = [far];
+      let reached = false;
+      for (let h = 0; h < q.length && !reached && h < 4000; h++) {
+        const n = q[h];
+        if (inside(Y, n)) reached = true;
+        const x = n % W;
+        const y = (n - x) / W;
+        for (const [dx, dy] of N4) {
+          const m = (y + dy) * W + x + dx;
+          const c = fl.cells[m];
+          if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H || seen.has(m) || !c || c.kind !== 'floor' || c.floor === OPEN || c.door) continue;
+          if (Math.abs(c.floorHeight - fl.cells[n].floorHeight) > 2) continue;
+          seen.add(m);
+          q.push(m);
+        }
+      }
+      if (!reached) {
+        lockWhy += ` ${X.id}:leads nowhere`;
+        continue;
+      }
       return floors.map((f, m) => (m === k ? fl : f));
     }
     return null;

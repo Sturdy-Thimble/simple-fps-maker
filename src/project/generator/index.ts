@@ -980,7 +980,10 @@ export function buildOnce(
       structure === 'tower'
         ? o.size === 'small' ? 'large' : o.size === 'medium' ? 'huge' : 'massive'
         : o.size === 'small' ? 'medium' : o.size === 'medium' ? 'large' : o.size === 'massive' ? 'massive' : 'huge';
-    const budget = Math.max(base, Math.min(densityBudget(next, o.mode, o.enemyDensity), base + Math.round(RULES.sizes[o.size].props * 0.2 * uppers.length)));
+    // (A Massive building has no next size: its floors may take it a quarter past its own budget, as a Large building's
+    // take it towards a Huge one's; before, its floors filled a budget with no room left and every variation failed.)
+    const cap = o.size === 'massive' && next === 'massive' ? Math.round(base * 1.25) : densityBudget(next, o.mode, o.enemyDensity);
+    const budget = Math.max(base, Math.min(cap, base + Math.round(RULES.sizes[o.size].props * 0.2 * uppers.length)));
     const used = floor.things.length + uppers.reduce((s, f) => s + f.things.length, 0);
     const shaped = shapeBuilding({
       plan,
@@ -995,6 +998,7 @@ export function buildOnce(
       keys: structure === 'building' || structure === 'tower' || fullUp,
       ...(structure === 'tower' ? { tower: true } : {}),
       ...(o.upperFloors === 'full' ? { vary: true } : {}),
+      ...(o.upperFloors === 'full' || o.size === 'massive' ? { fill: true } : {}),
     });
     floor = shaped.ground;
     uppers = shaped.upper;
@@ -1368,7 +1372,7 @@ function mirrorTeam(f: Level['floors'][number]): Level['floors'][number] {
 
 /** Make a map. Tries the next variation (up to a limit) until one passes every check; the best one if none does. */
 /** For tests: a list to note why each variation was or was not taken (null in the app). */
-export const GEN_DEBUG: { attempts: string[] | null } = { attempts: null };
+export const GEN_DEBUG: { attempts: string[] | null; onAttempt?: ((r: ReturnType<typeof buildOnce>, attempt: number) => void) | null } = { attempts: null };
 
 export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_CONTEXT, now: () => number = () => 0): GenResult {
   const o = normalizeOptions(raw);
@@ -1415,6 +1419,7 @@ export function generateMap(raw: Partial<GenOptions>, ctx: GenContext = DEFAULT_
     const rb = roundabout(r);
     const lk = lacks(r);
     const good = r.check.ok && r.score.total >= RULES.bar && (!avoid || alikeOf(r) < RULES.alike) && !padsLost(r) && !rb && lk === 0;
+    GEN_DEBUG.onAttempt?.(r, attempt);
     GEN_DEBUG.attempts?.push(
       `${attempt}: check ${r.check.ok ? 'ok' : JSON.stringify(r.check.failures).slice(0, 300)} score ${r.score.total} pads ${padsLost(r)} roundabout ${rb} lacks ${lk}`,
     );

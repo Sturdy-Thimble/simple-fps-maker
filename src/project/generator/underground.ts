@@ -139,7 +139,10 @@ export function addUnderground(i: UndergroundInput): UndergroundResult {
     }
     // The frame-rate budget: a map with levels under it is a bigger place, so it may have up to the next size's
     // things (as a building of several floors); over that, the level's decorations go first, else the level does.
-    const fitted = fitThings(joined.level, top, Math.max(countThings(res.level), thingBudget(nextSize(o.size), o.mode, o.enemyDensity)));
+    // (Massive has no next size: the step a size above it would be, as from Huge to Massive, ×1.35; a Massive building's
+    // own floors stop at ×1.25, so a basement asked for still has room.)
+    const nextBudget = o.size === 'massive' ? Math.round(thingBudget('massive', o.mode, o.enemyDensity) * 1.35) : thingBudget(nextSize(o.size), o.mode, o.enemyDensity);
+    const fitted = fitThings(joined.level, top, Math.max(countThings(res.level), nextBudget));
     if (!fitted) {
       notes.push(`${k ? 'The deeper level' : 'The basement'} (${made.name.toLowerCase()}) was left out: the map has as many things as it can draw smoothly.`);
       break;
@@ -694,7 +697,9 @@ function place(
       const c = cells[y * W + x];
       if (c.kind !== 'floor') continue;
       if (x !== 0 && y !== 0 && x !== W - 1 && y !== H - 1) continue;
-      const { water: _w, lift: _l, ...rest } = c;
+      // (A wall keeps nothing only a floor can have: a hazard or stairs left on it was dropped on load, so the map saved
+      // was not the map made.)
+      const { water: _w, lift: _l, hazard: _h, stairs: _s, ...rest } = c;
       cells[y * W + x] = { ...rest, kind: 'wall', door: null } as Cell;
     }
   const entry = cells[fy * W + fx];

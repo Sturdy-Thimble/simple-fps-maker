@@ -207,6 +207,8 @@ export interface BuildingInput {
   keys: boolean;
   /** UPF: each key carried up goes to a floor of its own drawn from the upper half (not always the top), by the code. */
   vary?: boolean;
+  /** UPF: a room up there behind a door gets something in it (Whole floors, and every Massive building). */
+  fill?: boolean;
   /** ENV: a Skyscraper: its floors' roles (towerRoleOf) and a roof terrace open to the sky on the top floor. */
   tower?: boolean;
 }
@@ -230,6 +232,9 @@ const N4: readonly [number, number][] = [
 ];
 /** The most furniture one room gets (its middle piece and corners first). */
 const ROOM_CAP = 7;
+
+/** For tests: a list to trace the fill step's choices (null in the app). */
+export const BUILDING_DEBUG: { trace: string[] | null } = { trace: null };
 
 export function shapeBuilding(i: BuildingInput): BuildingResult {
   const { plan, built, rng } = i;
@@ -482,49 +487,166 @@ ${role.name.toUpperCase()}`;
     upper[floorK - 1] = nf;
     keysUp++;
   }
-  // 3. UPF (full floors): a room up there behind a door holds something worth opening it for (the map check's rule: a
-  // door onto an empty sealed room is a fault): an enemy moved in from a room of that floor with two or more, else a
-  // health vial out of the frame-rate budget. Furniture alone does not count.
-  if (i.vary) {
+  // 3. UPF (Whole floors, and every Massive building): a room behind a door holds something worth opening it for (the
+  // map check's rule: a door onto an empty sealed room is a fault; furniture alone does not count). Up there: every room
+  // part with a door; on the ground: every room with one way in and a door on its walls. Filled by an enemy moved in
+  // from a room of that floor with two or more, else a pickup from a room with two or more, else a health vial out of
+  // the frame-rate budget, else in place of one of that floor's decorations (the count unchanged).
+  if (i.fill) {
     const start = ground.things.find((t) => t.type === 'player_start');
     const isFoe = (t: Thing) => t.type.startsWith('enemy_');
-    for (const p of i.parts) {
-      if (!p.doors?.length || !p.cells.length) continue;
-      const k = p.floor;
-      let f = upper[k - 1];
-      if (!f) continue;
-      const mine = new Set(p.cells);
-      const at = (t: Thing) => Math.floor(t.y) * W + Math.floor(t.x);
-      if (f.things.some((t) => t.type !== 'decoration' && mine.has(at(t)))) continue;
+    const isPickup = (t: Thing) => /^(pickup_|ammo_)/.test(t.type);
+    const at = (t: Thing) => Math.floor(t.y) * W + Math.floor(t.x);
+    const floorAt = (j: number) => (j === 0 ? ground : upper[j - 1]);
+    const setFloor = (j: number, f: Floor) => {
+      if (j === 0) ground = f;
+      else upper[j - 1] = f;
+    };
+    const fillRoom = (fk: number, f0: Floor, cells: readonly number[], keep: readonly number[], area: number, id: string): Floor | null => {
+      let f = f0;
+      const mine = new Set(cells);
+      const why = (w: string) => {
+        BUILDING_DEBUG.trace?.push(`${id}: ${w}`);
+        return null;
+      };
+      if (f.things.some((t) => t.type !== 'decoration' && mine.has(at(t)))) return why('has something');
       const occupied = thingAt(f);
-      const keepSet = new Set(p.keep);
-      const spots = p.cells.filter((n) => {
+      const keepSet = new Set(keep);
+      const spots = cells.filter((n) => {
         const c = f.cells[n];
         const x = n % W;
         const y = Math.floor(n / W);
-        if (occupied.has(n) || keepSet.has(n) || c.kind !== 'floor' || c.floor === OPEN) return false;
+        if (occupied.has(n) || keepSet.has(n) || c.kind !== 'floor' || c.floor === OPEN || c.door || c.stairs !== undefined) return false;
         return !N4.some(([dx, dy]) => f.cells[(y + dy) * W + x + dx]?.kind === 'empty');
       });
-      if (!spots.length) continue;
-      // (An enemy from the most crowded room of this floor, when it has two or more and a spot here suits one.)
-      const byRoom = new Map<number, Thing[]>();
-      for (const t of f.things) if (isFoe(t)) byRoom.set(built.owner[at(t)], [...(byRoom.get(built.owner[at(t)]) ?? []), t]);
-      const crowd = [...byRoom.entries()].filter(([room, list]) => room !== p.area && list.length >= 2).sort((a, b) => b[1].length - a[1].length)[0];
+      if (!spots.length) return why(`no spot (${cells.length} cells)`);
+      const groups = (pred: (t: Thing) => boolean, on: Floor = f) => {
+        const m = new Map<number, Thing[]>();
+        for (const t of on.things) if (pred(t)) m.set(built.owner[at(t)], [...(m.get(built.owner[at(t)]) ?? []), t]);
+        return [...m.entries()].filter(([room, list]) => room !== area && room >= 0 && list.length >= 2).sort((a, b) => b[1].length - a[1].length)[0];
+      };
+      const crowd = groups(isFoe);
       const foeSpot = spots.find((n) => {
         const c = f.cells[n];
         if (badFoeCell(c) || c.ceilingHeight - c.floorHeight < 8) return false;
         return !start || Math.hypot((n % W) + 0.5 - start.x, Math.floor(n / W) + 0.5 - start.y) >= 2 * START_NEAR + 1;
       });
-      if (crowd && foeSpot !== undefined) {
-        const foe = crowd[1][crowd[1].length - 1];
-        f = { ...f, things: f.things.map((t) => (t.id === foe.id ? { ...t, x: (foeSpot % W) + 0.5, y: Math.floor(foeSpot / W) + 0.5 } : t)) };
-      } else if (left > 0) {
-        const n = spots[Math.floor(spots.length / 2)];
-        f = { ...f, things: [...f.things, { id: `upf-vial-${k}-${p.area}`, type: 'pickup_vial', x: (n % W) + 0.5, y: Math.floor(n / W) + 0.5, angle: 0, props: {} }] };
+      const move = (thing: Thing, n: number) => ({ ...f, things: f.things.map((t) => (t.id === thing.id ? { ...t, x: (n % W) + 0.5, y: Math.floor(n / W) + 0.5 } : t)) });
+      if (crowd && foeSpot !== undefined) return move(crowd[1][crowd[1].length - 1], foeSpot);
+      const n = spots[Math.floor(spots.length / 2)];
+      const spare = groups(isPickup);
+      if (spare) return move(spare[1][spare[1].length - 1], n);
+      // (Budget left: a health vial. Else from another floor: the ground first, then the floors above; a room with two
+      // or more keeps the rest.)
+      if (left > 0) {
         left--;
         placed++;
-      } else continue;
-      upper[k - 1] = f;
+        return { ...f, things: [...f.things, { id, type: 'pickup_vial', x: (n % W) + 0.5, y: Math.floor(n / W) + 0.5, angle: 0, props: {} }] };
+      }
+      for (let j = 0; j < count; j++) {
+        if (j === fk) continue;
+        const other = floorAt(j);
+        const from = other && groups(isPickup, other);
+        if (!from) continue;
+        const item = from[1][from[1].length - 1];
+        setFloor(j, { ...other, things: other.things.filter((t) => t.id !== item.id) });
+        return { ...f, things: [...f.things, { ...item, x: (n % W) + 0.5, y: Math.floor(n / W) + 0.5 }] };
+      }
+      const deco = left > 0 ? undefined : [...f.things].reverse().find((t) => t.type === 'decoration' && !mine.has(at(t)));
+      BUILDING_DEBUG.trace?.push(`${id}: crowd ${!!crowd} foeSpot ${foeSpot} spare ${!!spare} left ${left} deco ${!!deco}`);
+      if (left <= 0 && !deco) return why('nothing to give');
+      const kept = deco ? f.things.filter((t) => t.id !== deco.id) : f.things;
+      f = { ...f, things: [...kept, { id, type: 'pickup_vial', x: (n % W) + 0.5, y: Math.floor(n / W) + 0.5, angle: 0, props: {} }] };
+      if (!deco) {
+        left--;
+        placed++;
+      }
+      return f;
+    };
+    BUILDING_DEBUG.trace?.push(`fill: ${i.parts.length} parts, ${i.parts.filter((p) => p.doors?.length).length} with doors, left ${left}`);
+    for (const p of i.parts) {
+      const f = upper[p.floor - 1];
+      if (!p.doors?.length || !p.cells.length || !f) continue;
+      const next = fillRoom(p.floor, f, p.cells, p.keep, p.area, `upf-vial-${p.floor}-${p.area}`);
+      if (next) upper[p.floor - 1] = next;
+      else if (!f.things.some((t) => t.type !== 'decoration' && p.cells.includes(at(t)))) {
+        // (Nothing at all to give: the room stays an open side room; its own plain doors go, never a locked one.)
+        const cells = upper[p.floor - 1].cells.slice();
+        for (const d of p.doors) if (cells[d]?.door && !cells[d].door!.key && !cells[d].door!.remote) cells[d] = { ...cells[d], door: null };
+        upper[p.floor - 1] = { ...upper[p.floor - 1], cells };
+        BUILDING_DEBUG.trace?.push(`upf-vial-${p.floor}-${p.area}: door taken away`);
+      }
+    }
+    for (const a of plan.areas) {
+      if (a.kind !== 'room' || plan.links.filter((l) => l.a === a.id || l.b === a.id).length !== 1) continue;
+      let door = false;
+      for (let y = a.rect.y; y < a.rect.y + a.rect.h && !door; y++)
+        for (let x = a.rect.x; x < a.rect.x + a.rect.w && !door; x++) {
+          const edge = x === a.rect.x || y === a.rect.y || x === a.rect.x + a.rect.w - 1 || y === a.rect.y + a.rect.h - 1;
+          if (edge && ground.cells[y * W + x]?.door) door = true;
+        }
+      if (!door) continue;
+      const next = fillRoom(0, ground, roomCells(a, ground), [], a.id, `upf-vial-0-${a.id}`);
+      if (next) ground = next;
+    }
+    // Last, the map check's own rule on every door (a room, a corridor, any floor): each side walked without passing a
+    // door; a side of 60 cells or fewer with no stairs, opening, lift or other door and nothing in it is sealed and
+    // gets something; with nothing to give, a plain door up there goes (a locked one, or one on the ground, never).
+    for (let k = 0; k < count; k++) {
+      const f0 = floorAt(k);
+      if (!f0) continue;
+      const H0 = f0.height;
+      for (let dc = 0; dc < f0.cells.length; dc++) {
+        const f = floorAt(k);
+        const door = f.cells[dc].door;
+        if (!door) continue;
+        const x0 = dc % W;
+        const y0 = (dc - x0) / W;
+        for (const [dx, dy] of N4) {
+          if (x0 + dx < 0 || y0 + dy < 0 || x0 + dx >= W || y0 + dy >= H0) continue;
+          const s0 = (y0 + dy) * W + x0 + dx;
+          const c0 = f.cells[s0];
+          if (c0.kind !== 'floor' || c0.door) continue;
+          const comp: number[] = [];
+          const seen = new Set<number>([dc, s0]);
+          const q = [s0];
+          let open = false;
+          while (q.length && !open) {
+            const n = q.pop()!;
+            comp.push(n);
+            const c = f.cells[n];
+            if (comp.length > 60 || c.stairs !== undefined || c.floor === OPEN || c.lift || f.cells[n].kind !== 'floor') open = true;
+            const x = n % W;
+            const y = (n - x) / W;
+            for (const [ex, ey] of N4) {
+              if (x + ex < 0 || y + ey < 0 || x + ex >= W || y + ey >= H0) continue;
+              const m = (y + ey) * W + x + ex;
+              if (seen.has(m)) continue;
+              const cm = f.cells[m];
+              if (cm.kind !== 'floor') continue;
+              if (cm.door) {
+                if (m !== dc) open = true;
+                continue;
+              }
+              seen.add(m);
+              q.push(m);
+            }
+          }
+          if (open) continue;
+          const mine = new Set(comp);
+          if (f.things.some((t) => t.type !== 'decoration' && mine.has(at(t)))) continue;
+          if (f.things.some((t) => /^(teleport|charger|medic_station)/.test(t.type) && mine.has(at(t)))) continue;
+          const next = fillRoom(k, f, comp, [], built.owner[s0], `upf-vial-${k}-d${dc}`);
+          if (next) setFloor(k, next);
+          else if (k > 0 && !door.key && !door.remote) {
+            const cells = f.cells.slice();
+            cells[dc] = { ...cells[dc], door: null };
+            setFloor(k, { ...f, cells });
+            BUILDING_DEBUG.trace?.push(`door at ${x0},${y0} on floor ${k}: taken away (nothing behind it to give)`);
+          }
+          break;
+        }
+      }
     }
   }
   return { ground, upper, placed, keysUp, roles };

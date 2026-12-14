@@ -216,4 +216,16 @@ describe('ENV underground: levels under a generated map', () => {
     game.simulate({}, 0.1);
     expect((game as unknown as Inside).enemies.some((e) => e.z < 0)).toBe(true);
   }, 120_000);
+  // Regression (found by the overhaul's map validation, 2026-12-13): a basement cut at the map's edge walled its open
+  // floor there but kept an acid pool's hazard on the wall; loading dropped it, so the map saved was not the map made.
+  it('save and load keep a map with a basement exactly as made (no wall keeps a hazard or stairs)', () => {
+    const r = generateMap({ mode: 'campaign', music: false, theme: 'urban', structure: 'tower', floors: 7, size: 'large', complexity: 4, upperFloors: 'full', underground: 'basement', code: 'VAL-02' });
+    expect(r.ok).toBe(true);
+    expect(r.level.floors.some((f) => f.elevation < 0)).toBe(true);
+    for (const f of r.level.floors) for (const c of f.cells) if (c.kind !== 'floor') expect(c.hazard === undefined && c.stairs === undefined && c.water === undefined).toBe(true);
+    const proj = createProject('Basement', r.level);
+    const back = normalizeProject(JSON.parse(JSON.stringify(proj)));
+    expect(back.repairs).toEqual([]);
+    expect(JSON.stringify(back.project.levels[0])).toBe(JSON.stringify(proj.levels[0]));
+  }, 120_000);
 });
