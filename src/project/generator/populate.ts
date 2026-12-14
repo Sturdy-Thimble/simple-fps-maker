@@ -1003,6 +1003,10 @@ export function populate(i: PopulateInput): Placed {
       i.personality.enemies *
       (tune?.enemies ?? 1) *
       dens.count;
+    // SPWED-1 (2026-12-13): a designed fight a quiet patch leaves too few spots for (the patches are chosen after the plan)
+    // hands its creatures on to the next planned fight with room, instead of losing them: a small cave map planned 6 and
+    // got 4. Nothing is lost elsewhere, so every other map is placed exactly as before.
+    let carry = 0;
     for (const a of [...areas].sort((p, q) => p.depth - q.depth || p.id - q.id)) {
       if (a.id === startArea || stats.enemies >= enemyCap || (!versus && !designed && quiet.has(a.id))) continue;
       if (plan.mirrored && a.rect.x >= half) continue;
@@ -1011,9 +1015,11 @@ export function populate(i: PopulateInput): Placed {
       if (designed ? !planned.get(a.id) : intensity <= 0.02) continue;
       const free = hushed(spots(a.id, { lane: true }), a.id);
       const open = free.length;
-      let count = designed ? planned.get(a.id)! : Math.round((density * open * intensity) / 100);
+      let count = designed ? planned.get(a.id)! + carry : Math.round((density * open * intensity) / 100);
       if (!designed && (a.role === 'side' || a.role === 'key')) count = Math.max(count, 2);
+      const wanted = Math.min(count, enemyCap - stats.enemies);
       count = Math.min(count, enemyCap - stats.enemies, Math.floor(open / 3));
+      if (designed) carry = Math.max(0, wanted - Math.max(0, count));
       if (count <= 0) continue;
       const list = foesFor(a.id, t);
       // High ground: a balcony, or floor raised above the area's own.
