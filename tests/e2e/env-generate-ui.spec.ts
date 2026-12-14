@@ -67,7 +67,9 @@ test('Describe the map: the owner example sets size, floors, underground, liquid
   await expect(page.getByTestId('gen-liquid-toxic')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('gen-failed')).toHaveCount(0);
   const made = (await page.getByTestId('gen-env-result').textContent()) ?? '';
-  console.log('made:', made, '| notes:', await page.getByTestId('gen-env-notes').textContent().catch(() => ''));
+  // (The notes line is there only when a map has notes: read it only then, or the read waits out the whole test.)
+  const notes = (await page.getByTestId('gen-env-notes').count()) ? await page.getByTestId('gen-env-notes').textContent() : '';
+  console.log('made:', made, '| notes:', notes);
   expect(made).toMatch(/Liquids:|pit|Under the map/);
 
   await page.getByTestId('gen-keep').click();
