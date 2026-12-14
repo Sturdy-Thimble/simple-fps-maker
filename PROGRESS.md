@@ -32,6 +32,38 @@ unless asked, and a map made without them is the same as before (pinned-map test
   floors), Skyscraper floors, a first map Large. Campaign window: Environments Varied/Classic, Huge and Massive.
 - `mesh.ts`: a floor dug below its own storey paints its own sides (found by the underground work).
 
+### Fixed in testing (2026-12-13, test-fix-ship round; tests/BUGS.md GO-1 to GO-8)
+
+- A Massive single building (the owner's description example) went through every variation (48 to 104 s) and left
+  its basement out: its floors filled a things budget with no growth past Massive, rooms and corridors behind doors
+  up there were empty (the map check's sealed-room rule), and a locked way could open onto a dead end. Now its floors
+  get 1.25 of the budget (1.35 with a basement), every room behind a door up there gets something (or, with nothing to
+  give, its plain door goes), and a locked way must reach its room. The example passes on its first variation, with
+  its basement, in 11 to 39 s (10 codes; the Generate window shows "Generating…" meanwhile).
+- Save and load changed a map with a basement (an acid hazard left on a wall cell at the map's edge): fixed.
+- SPWED-1 (open since V1.0): a designed fight whose room a quiet patch left no spot in lost its creatures (1 to 5 on
+  1 map in 5); they now go to the next planned fight. The Boomer test that caught it is unchanged and passes;
+  dns4.test.ts' exact count for DNRM-0023 is 82 (was 79: its 3 lost ones), with the reason in the test.
+- env-generate-ui.spec.ts waited out its whole time on maps without notes (a print, not an app fault): fixed.
+
+### Tests (2026-12-13; vitest with at most 4 processes, group by group; critic-* files of other work left out)
+
+- Generator 41 files: 275 passed, 0 failed (2 skipped by design); then with the SPWED-1 fix 1 failed (dns4, the
+  count above), updated with its reason: 2/2. Campaign, request, pack, API: 273 passed. Checkpoints, playable,
+  history, originality, Boomer, QA: 292 passed (the Boomer failure SPWED-1 fixed). Project (save, load, normalize,
+  storage, export): 1,513 passed. Runtime: 1,004 passed. Editor, net, export, app: 554 passed. Asset generator,
+  assets, studios, music, player: 445 passed. 0 failures in every group after the fixes.
+- Map validation (scratch, .agents/envgen/validate.test.ts): 52 maps (single floor, 2 to 5 floor buildings, 6 to 12
+  floor skyscrapers, Massive campaign, horde, deathmatch, team, underground, every theme, save/load each): 51 pass
+  every check; the owner example on VAL-01 is flagged only by the harness's own 20 s speed line (22 s).
+- `npx tsc` clean for the project (the untracked critic* specs of other work have their own errors); `vite build`.
+- Browser (Playwright, one worker, the built app): generation, campaign, checkpoints, Boomer and play, 17 specs:
+  41 of 44 passed. env-generate-ui failed on its own print (GO-8, fixed: then 6 of 6 over 3 runs); horde-arena and
+  "Keep and play starts at the Generate screen difficulty" failed once in that long run and passed 3 of 3 times since
+  (not explained; the second also fails on the commit before this round, 3b3cd858, at its Easy health check). A
+  second batch (13 specs, 41 tests) was stopped by the system for low memory: its first 17 tests passed, the other 24
+  not finished (1 was running) or not run.
+
 ## Gameplay first: the Campaign Generator writes no story. Built
 
 Date: 2026-12-11. On the feature branch.
