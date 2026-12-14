@@ -12,8 +12,9 @@ import { normalizeProject, serializeProject } from '../normalize';
 import { headlessGame } from '../playable/headless';
 import { setMapPlayerStart } from '../maps';
 import { buildSpace, canStepSpans, cellSpan, columnIndex, reachableSpans, type Space } from '../space';
-import type { Level } from '../types';
-import { generateMap, type GenOptions, type GenResult } from './index';
+import type { Level, WeaponId } from '../types';
+import { WEAPON_AMMO } from '../rules';
+import { DEFAULT_CONTEXT, generateMap, type GenOptions, type GenResult } from './index';
 import { addGenerated } from './project';
 import { addUnderground } from './underground';
 import { Rng } from '../../music/rng';
@@ -228,4 +229,29 @@ describe('ENV underground: levels under a generated map', () => {
     expect(back.repairs).toEqual([]);
     expect(JSON.stringify(back.project.levels[0])).toBe(JSON.stringify(proj.levels[0]));
   }, 120_000);
+  // Regression SUP-13 (found by the supplies round's map validation, 2026-12-14): the same edge walling kept a secret
+  // passage's flag on the wall (column 0 of a lab basement on Easy); loading drops it on anything but floor.
+  it('save and load keep a basement whose edge cut a secret passage (no wall keeps a secret or window flag)', () => {
+    const r = generateMap({ mode: 'campaign', music: false, theme: 'scifi', structure: 'building', floors: 3, size: 'large', complexity: 4, upperFloors: 'full', underground: 'basement', undergroundKind: 'lab', code: 'VAL-01', difficulty: 'easy' });
+    expect(r.ok).toBe(true);
+    expect(r.level.floors.some((f) => f.elevation < 0)).toBe(true);
+    for (const f of r.level.floors) for (const c of f.cells) if (c.kind !== 'floor') expect(c.secret === undefined && c.window === undefined).toBe(true);
+    const proj = createProject('Basement', r.level);
+    const back = normalizeProject(JSON.parse(JSON.stringify(proj)));
+    expect(back.repairs).toEqual([]);
+    expect(JSON.stringify(back.project.levels[0])).toBe(JSON.stringify(proj.levels[0]));
+  }, 300_000);
+  // Regression SUP-14 (found by the supplies round's map validation, 2026-12-14): the level under the map is made with
+  // its own start weapons, and kept their ammunition (heavy rounds) under a map where no weapon fires them.
+  it('every ammunition box under the map is for a weapon the player can have; the supplies list follows the floors', () => {
+    const r = generateMap({ mode: 'campaign', music: false, theme: 'urban', structure: 'tower', floors: 7, size: 'large', complexity: 4, upperFloors: 'full', underground: 'basement', code: 'VAL-02', difficulty: 'medium' });
+    expect(r.ok).toBe(true);
+    const lv = r.level;
+    const arms = new Set([...(lv.startWeapons ?? DEFAULT_CONTEXT.startArms), ...lv.floors.flatMap((f) => f.things.filter((t) => t.type.startsWith('weapon_')).map((t) => t.type.slice(7)))]);
+    const fired = new Set([...arms].map((w) => WEAPON_AMMO[w as WeaponId]).filter(Boolean));
+    const boxes = lv.floors.flatMap((f) => f.things.filter((t) => t.type.startsWith('ammo_') && t.type !== 'ammo_all' && t.type !== 'ammo_pack'));
+    expect(boxes.length).toBeGreaterThan(0);
+    expect(boxes.filter((t) => !fired.has(t.type.slice(5) as never)).map((t) => t.type)).toEqual([]);
+    for (const p of r.supplies ?? []) expect(lv.floors[p.floor].things.some((t) => t.type === p.type && Math.floor(t.x) === p.x && Math.floor(t.y) === p.y)).toBe(true);
+  }, 300_000);
 });

@@ -34,7 +34,8 @@ import { hashString, type Rng } from '../../music/rng';
 import { DEFAULT_TEXTURES, EMPTY_CELL } from '../defaults';
 import { SPAN_ROOF, buildSpace, canStepSpans, cellSpan, columnIndex, reachableSpans, type Space } from '../space';
 import { buildStairs } from '../stairs';
-import { MAX_TOTAL_CELLS, MIN_ELEVATION, MIN_HEIGHT, OPEN, PLAYER_HEIGHT, SKY, type Cell, type CellPos, type Floor, type Level, type Thing } from '../types';
+import { MAX_TOTAL_CELLS, MIN_ELEVATION, MIN_HEIGHT, OPEN, PLAYER_HEIGHT, SKY, type Cell, type CellPos, type Floor, type Level, type Thing, type WeaponId } from '../types';
+import { WEAPON_AMMO } from '../rules';
 import { RULES, thingBudget } from './rules';
 import type { GenContext, GenOptions, GenResult } from './index';
 import type { EnvReport, UndergroundKind } from './envgen';
@@ -152,6 +153,7 @@ export function addUnderground(i: UndergroundInput): UndergroundResult {
     out.push({ name: joined.floorName, kind, cells: joined.cells });
   }
   if (!added) return { result: res, report: { underground: out, notes } };
+  level = ammoForTheMap(level, added, i.ctx);
   // The floors above moved up the list by the levels added under them: floor numbers in the result follow.
   const shift = (f: number) => f + added;
   const words =
@@ -166,9 +168,26 @@ export function addUnderground(i: UndergroundInput): UndergroundResult {
       summary: { ...res.summary, line },
       ...(res.storeys ? { storeys: res.storeys.map((p) => ({ ...p, floor: shift(p.floor) })) } : {}),
       ...(res.powerups ? { powerups: res.powerups.map((p) => ({ ...p, floor: shift(p.floor) })) } : {}),
+      ...(res.supplies ? { supplies: res.supplies.map((p) => ({ ...p, floor: shift(p.floor) })) } : {}),
     },
     report: { underground: out, notes },
   };
+}
+
+/**
+ * SUP-14 (owner, 2026-12-14: ammunition only for the player's weapons): a level under the map is made as a map of its
+ * own, with its own start weapons (a themed loadout from its own kit), and its supplies follow them; under the map the
+ * player keeps the map's start weapons, so a box for a weapon that is neither a start weapon nor on the map anywhere
+ * becomes one for the map's last start weapon that fires (the same place, id and count of boxes).
+ */
+function ammoForTheMap(level: Level, under: number, ctx: GenContext): Level {
+  const start = (level.startWeapons ?? ctx.startArms) as string[];
+  const arms = new Set([...start, ...level.floors.flatMap((f) => f.things.filter((t) => t.type.startsWith('weapon_')).map((t) => t.type.slice(7)))]);
+  const fired = new Set([...arms].map((w) => WEAPON_AMMO[w as WeaponId]).filter((a): a is NonNullable<typeof a> => !!a));
+  const to = start.map((w) => WEAPON_AMMO[w as WeaponId]).filter(Boolean).at(-1) ?? [...fired][0];
+  const orphan = (t: Thing) => t.type.startsWith('ammo_') && t.type !== 'ammo_all' && t.type !== 'ammo_pack' && !fired.has(t.type.slice(5) as never);
+  if (!to || !level.floors.slice(0, under).some((f) => f.things.some(orphan))) return level;
+  return { ...level, floors: level.floors.map((f, fi) => (fi < under && f.things.some(orphan) ? { ...f, things: f.things.map((t) => (orphan(t) ? { ...t, type: `ammo_${to}` } : t)) } : f)) };
 }
 
 const SIZES = Object.keys(RULES.sizes) as (keyof typeof RULES.sizes)[];
@@ -698,8 +717,8 @@ function place(
       if (c.kind !== 'floor') continue;
       if (x !== 0 && y !== 0 && x !== W - 1 && y !== H - 1) continue;
       // (A wall keeps nothing only a floor can have: a hazard or stairs left on it was dropped on load, so the map saved
-      // was not the map made.)
-      const { water: _w, lift: _l, hazard: _h, stairs: _s, ...rest } = c;
+      // was not the map made. SUP-13: a secret or window flag too, as normalize keeps them on floor only.)
+      const { water: _w, lift: _l, hazard: _h, stairs: _s, secret: _sc, window: _wn, ...rest } = c;
       cells[y * W + x] = { ...rest, kind: 'wall', door: null } as Cell;
     }
   const entry = cells[fy * W + fx];
