@@ -24,7 +24,8 @@ import { GRAMMAR, formsFor, placeKindById, placeKindsFor, placeTitle, type Place
 import { originalName, seedFor } from '../originality';
 import { assignHeights, buildGeometry, capFeatures, mirrorFloor, placeRects, untwinRooms, type AreaLook, type Built, type ZoneLook } from './geometry';
 import { FORM_IDS, planMap, type Plan } from './plan';
-import { populate, type Placed } from './populate';
+import { populate, UPSTAIRS, type Placed } from './populate';
+import { balanceSupplies, hordeHealth, SUPPLY_BALANCE, type PlacedSupply } from './supplies';
 import { RULES, cleanEnemyDensity, keepStarts, thingBudget as densityBudget, type EnemyDensity, type GenMode, type SizeId } from './rules';
 import { LAYOUT_IDS, LAYOUTS, ROOM_ARCHETYPES, personalityOf, type LayoutId, type Personality } from './archetypes';
 import { assignArchetypes, validatePlan } from './graph';
@@ -45,7 +46,7 @@ import { checkGenerated } from '../playable/gate';
 import { repairGeneratedSpawns } from '../playable/spawnGate';
 import { repairMap } from '../playable/repair';
 import { jumpBypasses } from '../playable/bypass';
-import type { PlayableReuse } from '../playable';
+import { inMode, navFrom, type PlayableReuse } from '../playable';
 import { areaHint, clearlyEvener, DEFAULT_DENSITY, isDensity, placeGenerated, type CheckpointDensity, type GeneratedCheckpoints } from '../checkpointgen';
 import { CK_UPPER } from '../checkpointgen/analyse';
 import { CK_ROOM, makeRoomForCheckpoints } from './ckroom';
@@ -292,6 +293,10 @@ export interface GenResult {
   powerups?: PlacedPower[];
   /** PWR: power-up notes in plain words (fewer than aimed for and why); absent: none. */
   powerupNotes?: string[];
+  /** SUP: the supplies the balancing pass added or moved up (supplies.ts), and why; absent: none. */
+  supplies?: PlacedSupply[];
+  /** SUP: plain notes from the balancing pass (supplies short on a floor and why); absent: none. */
+  supplyNotes?: string[];
   /**
    * VERT: the floors above the ground, one entry per walkable part (its floor, the room under it, its kind, its cells,
    * the flight of stairs that reaches it); absent: none.
@@ -958,7 +963,8 @@ export function buildOnce(
   const hordeStyle = o.mode === 'horde' ? pickStyle(o.hordeStyle, rng.fork('horde-style')) : o.mode === 'deathmatch' && o.hybrid ? 'arena' : null;
   if (hordeStyle && HORDE_PASS.on) floor = hordeLayout(level, floor, plan, o.size, hordeStyle, rng.fork('horde')).floor;
   // ARENA: horde health and ammunition gathered at the arena's few supply points (the amounts kept).
-  if (arena && o.mode === 'horde') floor = gatherSupplies(floor, arena.layout.supply);
+  // SUP (owner, 2026-12-14): first, enough health packs for the difficulty (Hard and Insane arenas had few or none).
+  if (arena && o.mode === 'horde') floor = gatherSupplies(hordeHealth(floor, o.difficulty, seedText, arena.layout.supply).floor, arena.layout.supply);
   // ARENA: no standing prop by a stair or a doorway or leaving a narrow slot (bots stayed pinned there: MPH-15); then
   // the arena inside the frame-rate budget by construction (pairs of health packs become medkits, then the most
   // crowded decorations go), so a small arena never fails "too many things".
@@ -1154,6 +1160,58 @@ export function buildOnce(
       repaired = fix.done;
     }
   }
+  // SUP (owner, 2026-12-14): supplies balanced over the finished map, every floor of it (supplies.ts): each floor's
+  // fights supplied on that floor (the ground's spare ones moved up first), no long stretch without a chance to heal or
+  // restock, health after the big fights and by the way's progress points, a weapon on a busy floor, never short of
+  // what clears the map in play. Campaign and co-op, on a map the gate passed; by the difficulty's numbers. Placed
+  // before the checkpoints and the power-ups (which keep clear of them), so neither option moves anything else; only
+  // pickups are added or moved, never a cell.
+  // (The gate's space and nav stay good for a map whose cells are the gate's: these passes change only things. The
+  // space is built from cells alone; a nav is taken only when its solid things are the same, playable navFrom.)
+  let gateCells = gateLevel === level;
+  let supplyPlaced: PlacedSupply[] = [];
+  let supplyNotes: string[] = [];
+  if (campaignLike && gate.ok && SUPPLY_BALANCE.on) {
+    const W = level.width;
+    const parts = UPSTAIRS.on ? (built.storeys ?? []) : [];
+    // (Floors above: a part's own cells only, never its landing or the cells beside it, as populate's own rule.)
+    const upperCells = level.floors.map((_, f) => {
+      if (f === 0) return null;
+      const mine = parts.filter((p) => p.floor === f);
+      if (!mine.length) return null;
+      const cells = new Set<number>();
+      for (const p of mine) for (const k of p.cells) cells.add(k);
+      for (const p of mine)
+        for (const k of p.keep)
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) cells.delete(k + dy * W + dx);
+      return cells;
+    });
+    const depthAt = (f: number, k: number) => {
+      if (f === 0) return plan.areas[built.owner[k]]?.depth ?? Infinity;
+      const p = parts.find((q) => q.floor === f && q.cells.includes(k));
+      return p ? plan.areas[p.area].depth : Infinity;
+    };
+    const sb = balanceSupplies(level, {
+      mode: o.mode,
+      difficulty: o.difficulty,
+      seed: seedText,
+      story,
+      hint: storeyHint(areaHint(built.owner, W, plan.areas), level, plan, built.storeys ?? []),
+      ...(gateCells ? { reuse: gateReuse } : {}),
+      budget: placed.stats.budget ?? densityBudget(o.size, o.mode, o.enemyDensity),
+      startArms: loadout,
+      upperCells,
+      depthAt,
+      ammoDamage: placed.stats.ammoDamage,
+      enemyHealth: placed.stats.enemyHealth,
+    });
+    level = sb.level;
+    supplyPlaced = sb.placed;
+    supplyNotes = sb.notes;
+    placed.stats.ammoDamage += sb.ammoDamage;
+    placed.stats.health += sb.health;
+    placed.stats.weapons += sb.weapons;
+  }
   // CKGEN (owner checkpoint spec Parts 5-7): checkpoints on the main way of a campaign or co-op map that passed the
   // gate. Their own checks run on the final map (one that fails is moved, or removed and the rest renumbered), then
   // the strict gate runs again on the map with them, so the map checked is the map handed out. If either were still
@@ -1176,8 +1234,9 @@ export function buildOnce(
       ...ckOpts,
       // (DQA-30: where one is still wanted, also the spots only enemies crowd.)
       ...(CK_ROOM.on ? { room: true } : {}),
-      // (DQA-31: the space and walking nav the gate built for this very map; CKGEN's analyse checks they are.)
-      ...(gateLevel === level ? { reuse: gateReuse } : {}),
+      // (DQA-31: the space and walking nav the gate built for this very map; CKGEN's analyse checks they are. After the
+      // supplies, the same cells: taken where the solid things are the same, `from`.)
+      ...(gateLevel === level ? { reuse: gateReuse } : gateCells ? { from: gateReuse } : {}),
     });
     // DQA-30 and QA2-6 (coordinator's ruling: make room, never loosen the checkpoint rules): fewer than aimed for, or
     // none before the boss, or a long stretch with none, and spots on the main way that only enemies crowd: those
@@ -1189,7 +1248,7 @@ export function buildOnce(
       const room = makeRoomForCheckpoints(level, built, first.crowded ?? [], first.placed, placed.stats.quiet ?? [], CK_UPPER.on && STOREY_SWITCH.on);
       if (!room.moved.length) return null;
       // (Only enemies moved: the gate's space and walking nav are used again where they are the very same, DQA-31.)
-      const cp = placeGenerated(room.level, { ...ckOpts, ...(gateLevel === level ? { from: gateReuse } : {}) });
+      const cp = placeGenerated(room.level, { ...ckOpts, ...(gateCells ? { from: gateReuse } : {}) });
       const n = (c: GeneratedCheckpoints) => checkpointsOf(c.level).length;
       const boss = (c: GeneratedCheckpoints) => (c.beforeBoss === true ? 1 : 0);
       // (QA2-6: as many, with the longest stretch with none clearly shorter: a tenth and 15 steps at least.)
@@ -1221,7 +1280,7 @@ export function buildOnce(
       const againReuse: PlayableReuse = {};
       // (DQA-31: PROG's `from`: only pads were added, so the gate's space and navs are used again where they are the
       // very same; the check itself runs in full on the map with them. Enemies moved to make room change neither.)
-      const again = checkGenerated(cp.level, o.mode, story, againReuse, gateLevel === level ? gateReuse : undefined);
+      const again = checkGenerated(cp.level, o.mode, story, againReuse, gateCells ? gateReuse : undefined);
       if (!again.ok) {
         checkpointNotes = [...cp.notes, `Checkpoints left out: the map check failed with them (${again.failures[0]?.message ?? 'unknown'})`];
         return false;
@@ -1235,6 +1294,7 @@ export function buildOnce(
     const cp2 = CK_ROOM.on && cp1.ok && cp1.crowded?.length ? withRoom(cp1) : null;
     if (!cp2 || !settle(cp2)) settle(cp1);
   }
+  if (gateLevel === level) gateCells = true;
   // PWR (owner spec, 2026-12-11): the Power-ups option, on the map as handed out (its checkpoints too), placed by the
   // way through the gate proved (campaign and co-op) or over the arena. The checks below run on the map with them.
   let powerPlaced: PlacedPower[] = [];
@@ -1248,17 +1308,31 @@ export function buildOnce(
       difficulty: o.difficulty,
       story,
       ...(campaignLike ? { hint: storeyHint(areaHint(built.owner, level.floors[0].width, plan.areas), level, plan, built.storeys ?? []) } : {}),
-      ...(gateLevel === level ? { reuse: gateReuse } : {}),
+      ...(gateCells ? { reuse: gateReuse } : {}),
       budget: densityBudget(o.size, o.mode, o.enemyDensity),
     });
     level = pw.level;
     powerPlaced = pw.placed;
     powerNotes = pw.notes;
   }
+  // (After the supplies and power-ups: the gate's space, and its nav when the solid things are the same.)
+  let late: PlayableReuse | null | undefined;
+  const lateReuse = (): PlayableReuse | undefined => {
+    if (gateLevel === level) return gateReuse;
+    if (late === undefined) {
+      late = null;
+      if (gateCells && gateReuse.space) {
+        const lv = inMode(level, o.mode === 'coop' ? 'coop' : 'campaign');
+        const nav = navFrom(gateReuse, lv, gateReuse.space, o.difficulty);
+        late = { level: lv, space: gateReuse.space, ...(nav ? { navs: { [o.difficulty]: nav } } : {}) };
+      }
+    }
+    return late ?? undefined;
+  };
   // (DQA-31: the gate's space, when the gate checked this very map; its cells are the same.)
   const check = checkMap(level, o.mode, placed.stats, ids.docs, o.size, o.hybrid, o.difficulty, {
     ...extra,
-    ...(gateLevel === level && gateReuse.space ? { space: gateReuse.space } : {}),
+    ...(gateCells && gateReuse.space ? { space: gateReuse.space } : {}),
   });
   if (planProblems.length) check.failures.unshift(...planProblems.map((p) => `plan: ${p.message}`));
   // What the strict gate proves (every floor, keys people give, story events) the old walk-only reach check cannot
@@ -1276,7 +1350,7 @@ export function buildOnce(
   // (Only when there is a lock: a key door or a switch door. The check builds its own space and two navs.)
   const locked = level.floors.some((fl) => fl.cells.some((c) => !!c.door && (!!c.door.key || !!c.door.remote)));
   if (campaignLike && locked && !check.failures.length)
-    for (const b of jumpBypasses(level, { mode: o.mode === 'coop' ? 'coop' : 'campaign', story, difficulty: o.difficulty, ...(gateLevel === level ? { reuse: gateReuse } : {}) }))
+    for (const b of jumpBypasses(level, { mode: o.mode === 'coop' ? 'coop' : 'campaign', story, difficulty: o.difficulty, ...(lateReuse() ? { reuse: lateReuse() } : {}) }))
       if (!b.walkAround) {
         const j = b.jumps[0];
         check.failures.push(`a jump gets round the ${'key' in b.lock ? `${b.lock.key} door` : 'switch door'}${j ? ` (from ${j.from.x}, ${j.from.y})` : ''}`);
@@ -1321,6 +1395,8 @@ export function buildOnce(
     ...(checkpointNotes.length ? { checkpointNotes } : {}),
     ...(powerPlaced.length ? { powerups: powerPlaced } : {}),
     ...(powerNotes.length ? { powerupNotes: powerNotes } : {}),
+    ...(supplyPlaced.length ? { supplies: supplyPlaced } : {}),
+    ...(supplyNotes.length ? { supplyNotes } : {}),
     ...(envPass ? { environment: { ...emptyEnvReport(), ...envPass.report } } : {}),
     options: o,
     resolved: { theme: theme.id, setting, layout, personality: personalityId, ...(place ? { place: place.id } : arena?.place ? { place: arena.place.id } : {}), ...(form ? { form } : {}), ...(hordeStyle ? { hordeStyle } : {}) },

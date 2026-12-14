@@ -55,20 +55,51 @@ export function gatherSupplies(f: Floor, points: P[]): Floor {
     return out;
   });
   // A mix at every point: the items in type order, dealt round the points in turn.
+  // SUP (owner, 2026-12-14: no excessively clustered pickups): a stockpile, not a heap: each item first on a free cell
+  // with no other gathered item beside it (a step apart), at its point or the next; only a point with no such cell left
+  // packs them side by side, as before.
   const order = [...items].sort((a, b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
   const moved = new Map<string, { x: number; y: number }>();
-  const next = points.map(() => 0);
-  order.forEach((t, k) => {
-    for (let tries = 0; tries < points.length; tries++) {
-      const j = (k + tries) % points.length;
-      const list = spots[j];
-      while (next[j] < list.length && taken[list[next[j]]]) next[j]++;
-      if (next[j] >= list.length) continue;
-      const c = list[next[j]++];
-      taken[c] = 1;
-      moved.set(t.id, { x: (c % W) + 0.5, y: Math.floor(c / W) + 0.5 });
-      return;
-    }
-  });
-  return { ...f, things: f.things.map((t) => (moved.has(t.id) ? { ...t, ...moved.get(t.id)! } : t)) };
+  const gathered = new Uint8Array(W * H);
+  const apart = (c: number) => {
+    const x = c % W;
+    const y = (c - x) / W;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx;
+        const Y = y + dy;
+        if (X >= 0 && Y >= 0 && X < W && Y < H && gathered[Y * W + X]) return false;
+      }
+    return true;
+  };
+  const deal = (list: Thing[]) => {
+    const free = taken.slice();
+    gathered.fill(0);
+    moved.clear();
+    let packed = 0;
+    list.forEach((t, k) => {
+      for (const spaced of [true, false])
+        for (let tries = 0; tries < points.length; tries++) {
+          const j = (k + tries) % points.length;
+          const c = spots[j].find((x) => !free[x] && (!spaced || apart(x)));
+          if (c === undefined) continue;
+          free[c] = 1;
+          gathered[c] = 1;
+          if (!spaced) packed++;
+          moved.set(t.id, { x: (c % W) + 0.5, y: Math.floor(c / W) + 0.5 });
+          return;
+        }
+    });
+    return packed;
+  };
+  const packed = deal(order);
+  // (Too many to lie a step apart: pairs of health packs become medkits, the same health, as fitBudget does; dealt again.)
+  const packs = order.filter((t) => t.type === 'pickup_health');
+  const pairs = Math.min(packed, Math.floor(packs.length / 2));
+  if (!pairs) return { ...f, things: f.things.map((t) => (moved.has(t.id) ? { ...t, ...moved.get(t.id)! } : t)) };
+  const merged = new Set(packs.slice(0, pairs).map((t) => t.id));
+  const gone = new Set(packs.slice(pairs, 2 * pairs).map((t) => t.id));
+  const kept = f.things.filter((t) => !gone.has(t.id)).map((t) => (merged.has(t.id) ? { ...t, type: 'pickup_medkit' as const } : t));
+  deal([...kept.filter((t) => order.some((x) => x.id === t.id))].sort((a, b) => a.type.localeCompare(b.type) || a.id.localeCompare(b.id)));
+  return { ...f, things: kept.map((t) => (moved.has(t.id) ? { ...t, ...moved.get(t.id)! } : t)) };
 }

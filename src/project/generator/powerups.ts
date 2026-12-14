@@ -178,7 +178,7 @@ function alongTheWay(level: Level, o: PowerPlaceOptions, want: number, rng: Rng,
   const mode = o.mode === 'coop' ? 'coop' : 'campaign';
   let an: Analysis;
   try {
-    an = analyse(level, { mode, story: o.story, difficulty: o.difficulty, hint: o.hint, reuse: o.reuse });
+    an = analyse(level, { mode, story: o.story, difficulty: o.difficulty, hint: o.hint, reuse: o.reuse, from: o.reuse });
   } catch {
     notes.push('Power-ups left out: the way through could not be worked out.');
     return [];

@@ -197,7 +197,7 @@ export function pacingAt(t: number): number {
  * How much damage one round of a weapon's ammunition does (pellets counted for shotguns; EX, BD-12: a salvo's rockets
  * and a cluster's bomblets counted, a charge that takes several rounds shared between them: weaponMix.ts roundFactor).
  */
-function roundDamage(id: string): number {
+export function roundDamage(id: string): number {
   const p = getPackWeapon(id);
   const ws = p ? packWeaponSettings(p) : DEFAULT_WEAPONS[id as WeaponId];
   if (!ws) return 15;

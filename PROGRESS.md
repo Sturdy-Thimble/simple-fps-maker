@@ -2,6 +2,49 @@
 
 Status of each phase against [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Newest first.
 
+## Supplies by difficulty over every floor (SUP). Built, verification in progress
+
+Date: 2026-12-14. On the feature branch.
+
+The owner asked for a smarter, difficulty-aware distribution of weapons, ammunition, health packs and vials on generated
+maps, above all on tall buildings, skyscrapers, basements and towns: every floor supplied for its own fights, supplies
+before and after the big fights and along the way, ammunition only for the player's weapons, Easy generous, Medium
+balanced, Hard reduced, Insane scarcer but fair, horde, deathmatch and team each by their own rules.
+
+### What was there already (kept)
+
+- populate's supply budget (area by area, by `ammoShareFor`, `healthRateFor`, `suppliesFor`), its DENS move-up of
+  one supply per part, the weapons along the way (WPV), the difficulty levels' runtime numbers (pickup count and size,
+  start ammunition, enemy damage, enemy ammo drops: a creator's own still apply in play), the 133 health cap, the
+  supplies check's ammunition range, horde stockpiles, deathmatch and team maps (unchanged, owner rule).
+
+### What changed
+
+- `generator/supplies.ts` (new): one pass over the finished campaign or co-op map, before the checkpoints and the
+  power-ups, by `RULES.supplyBalance`: (1) every floor carries its own fights (the ground's spare moved up first;
+  Easy and Medium also top up the ground), (2) no long stretch without health or ammunition, (3) health after big
+  fights and the boss, (4) Easy and Medium: health by the way's progress points, (5) a weapon the player already has
+  on a busy floor without one, (6) never too little ammunition to clear the map in play, (7) never too little health
+  to come through (health on the way made bigger where no spot is left). Ammunition only for weapons held by then;
+  secrets stay rewards; on reached, open floor, clear of everything; Hard and Insane fewer, bigger, and never closer
+  than the next easier difficulty's gap. Off switch `SFM_SUPPLIES=0` (tests).
+- Horde: `hordeHealth` gives Hard and Insane arenas health packs (they had few or none); `arena/supplies.ts` spaces a
+  stockpile's items a step apart (pairs of packs become medkits when a point is full).
+- `index.ts`: the pass wired in; the checks after it take the gate's space and nav again where the cells are the same
+  (validated: playable `spaceFrom`, `navFrom`).
+
+### Measured (scratch probes, same codes, before -> after)
+
+- 9-floor skyscraper, Medium: floors 4 to 8 had no ammunition; now every floor with fights has health and ammunition
+  (14 added, 9 moved up from the ground).
+- Large single floor, Insane: ammunition in play 0.87 -> 0.93 of the enemies' health (plus enemy drops), health
+  0.8 -> 2.2 per enemy by damage; still a little short (the floor is full at Insane's spacing), and the map says so.
+- Horde Hard and Insane arenas: from 0 to 8 health packs to 2 to 20 by size; pairs side by side on Easy 305 -> 39.
+- Difficulty order kept (difficulty-supplies.test.ts): co-op counts 63.5 > 40.5 > 18.75 > 15.5, gaps
+  3.36 < 4.70 < 7.19 < 7.64; deathmatch and team maps unchanged (pinned).
+
+Bugs and test evidence: tests/BUGS.md, SUPPLIES section (SUP-1 to SUP-11).
+
 ## Generator overhaul: water, hazards, pits, underground, skyscrapers, Massive, players, whole upper floors. Built
 
 Date: 2026-12-13. On the feature branch.

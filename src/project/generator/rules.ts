@@ -136,6 +136,55 @@ export const RULES = {
   easyFoes: { damage: 34, gentleUntil: 0.5, gentleDamage: 20 },
   /** The accepted range of the supplies check (ammo damage ÷ enemy health) on Medium; other difficulties scale it by their share. */
   ammoRange: [0.9, 3.5] as [number, number],
+  /**
+   * SUP (owner, 2026-12-14): the supply pass on a finished campaign or co-op map (supplies.ts). It walks the way through
+   * the map and tops up where the supplies above fall short: each floor's own fights, the stretches between chances to
+   * heal or restock, after the big fights and by the checkpoints. Hard and Insane stay scarcer at every step.
+   */
+  supplyBalance: {
+    /** Health a fight needs on its own floor, per enemy as tough as a zombie (health points as placed, before the difficulty's pickup sizes). */
+    health: { easy: 36, medium: 16, hard: 11, insane: 8 } as Record<Difficulty, number>,
+    /** Ammunition a fight needs on its own floor: this share of the difficulty's own ammunition budget (populate's). */
+    ammo: 0.9,
+    /** On a floor other than the start's, this share of its fights' needs must lie on it (the rest is carried from below). */
+    floorShare: 0.7,
+    /** The most enemies between two chances to heal along the way. */
+    healEvery: { easy: 6, medium: 10, hard: 14, insane: 20 } as Record<Difficulty, number>,
+    /** The most enemy health between two chances to restock ammunition along the way. */
+    restockEvery: { easy: 700, medium: 1000, hard: 1400, insane: 1900 } as Record<Difficulty, number>,
+    /** A fight this big has health within reach after it (Insane: only the boss). */
+    bigFight: { easy: 5, medium: 6, hard: 8, insane: 999 } as Record<Difficulty, number>,
+    /** A floor with this many enemies and no weapon to pick up gets one the player has been given by then. */
+    floorWeapon: { easy: 4, medium: 8, hard: 12, insane: 999 } as Record<Difficulty, number>,
+    /** Health by every checkpoint that has none near (Easy and Medium). */
+    checkpointHealth: { easy: true, medium: true, hard: false, insane: false } as Record<Difficulty, boolean>,
+    /**
+     * Never too little ammunition to clear the map: what the player can have in play (the ammunition pickups the
+     * difficulty keeps, at its pickup size, the weapons' own rounds and the starting rounds) is at least this many times
+     * the enemies' health in play (the difficulty's enemy health). Insane is scarce, but can be cleared.
+     */
+    fairAmmo: { easy: 2, medium: 1.6, hard: 1.3, insane: 1.1 } as Record<Difficulty, number>,
+    /**
+     * Never too little health to come through: the starting health and the health pickups in play (the share the
+     * difficulty keeps, at its pickup size) are at least this much per enemy as tough as a zombie, times the
+     * difficulty's enemy damage. Hard and Insane get it in fewer, bigger pickups.
+     */
+    fairHealth: { easy: 10, medium: 8, hard: 5, insane: 3 } as Record<Difficulty, number>,
+    /**
+     * The start floor topped up to its fights' needs too (rule 1), or left at the populate pass's own share: Hard and
+     * Insane keep their scarcer ground (only the fair minimums, the long-stretch and big-fight rules add there); the
+     * floors above are supplied on every difficulty.
+     */
+    groundTopUp: { easy: true, medium: true, hard: false, insane: false } as Record<Difficulty, boolean>,
+    /** Added ammunition stops at this share of the supplies check's ceiling ("too much ammunition"). */
+    ceiling: 0.85,
+    /**
+     * Horde arenas: health packs for every ammunition pickup, at least (and never fewer than `hordeLeast`). Before, the
+     * supply gap left Hard and Insane arenas with few or no health packs (their ammunition took the room first).
+     */
+    hordeHealth: { easy: 1, medium: 1, hard: 0.8, insane: 0.6 } as Record<Difficulty, number>,
+    hordeLeast: { easy: 4, medium: 4, hard: 3, insane: 2 } as Record<Difficulty, number>,
+  },
   /** Co-op: more of everything. */
   coop: { enemies: 1.35, supplies: 1.5, starts: 3 },
   /** Versus maps. */
