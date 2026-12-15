@@ -2,7 +2,7 @@
 
 Status of each phase against [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md). Newest first.
 
-## Supplies by difficulty over every floor (SUP). Built, verification in progress
+## Supplies by difficulty over every floor (SUP). Shipped 2026-12-15 (owner: ship, then test)
 
 Date: 2026-12-14. On the feature branch.
 
@@ -30,6 +30,9 @@ balanced, Hard reduced, Insane scarcer but fair, horde, deathmatch and team each
   than the next easier difficulty's gap. Off switch `SFM_SUPPLIES=0` (tests).
 - Horde: `hordeHealth` gives Hard and Insane arenas health packs (they had few or none); `arena/supplies.ts` spaces a
   stockpile's items a step apart (pairs of packs become medkits when a point is full).
+- `underground.ts` (found by this round's map validation, SUP-13 and SUP-14): a level under the map keeps no
+  ammunition for a weapon the player cannot have (it was made with its own start weapons), and its edge walling no
+  longer leaves a secret flag on a wall (save and load changed the map).
 - `index.ts`: the pass wired in; the checks after it take the gate's space and nav again where the cells are the same
   (validated: playable `spaceFrom`, `navFrom`).
 
