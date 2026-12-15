@@ -36,6 +36,17 @@ balanced, Hard reduced, Insane scarcer but fair, horde, deathmatch and team each
 - `index.ts`: the pass wired in; the checks after it take the gate's space and nav again where the cells are the same
   (validated: playable `spaceFrom`, `navFrom`).
 
+### Verified (2026-12-15, after the basement fixes)
+
+- Vitest: src/project 2,246 passed before the fixes; after them the whole generator folder 284 passed (2 skipped), the
+  other basement users (campaigngen environments and gameplay, request interpret, assetgen read) 54 passed, the
+  manual readers (fire-rate, story-safety) 32 passed; runtime, export, net, api, player, editor 1,718 passed with one
+  pre-existing unhandled rejection (SUP-12, editor Version History, documented).
+- Map validation (52 maps: single floors, buildings 2 to 5 floors, skyscrapers 6 to 12, Massive, basements, sewers,
+  hazards, co-op, horde, deathmatch, team) at Medium, Easy and Insane: no wrong ammunition, every save and load the
+  same, every check passed; only the slow flags of SUP-15 remain, as slow on the previous release.
+- Playwright (built app): env-generate-ui, genfix-keep-play, generator, campaign-gen: 14 passed.
+
 ### Measured (scratch probes, same codes, before -> after)
 
 - 9-floor skyscraper, Medium: floors 4 to 8 had no ammunition; now every floor with fights has health and ammunition
